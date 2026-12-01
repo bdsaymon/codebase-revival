@@ -87,9 +87,11 @@ import com.smfta.aipro.BuildConfig
 import com.smfta.aipro.R
 import com.smfta.aipro.bridge.SmftaApkBridge
 import com.smfta.aipro.bridge.SmftaWebAssetServer
+import com.smfta.aipro.service.SmftaBackgroundAssistantService
 import com.smfta.aipro.ui.theme.SmftaEmerald
 import com.smfta.aipro.ui.theme.SmftaIndigo
 import com.smfta.aipro.ui.theme.SmftaSky
+import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
@@ -115,8 +117,23 @@ fun SmftaWorkspaceScreen() {
         }
     }
 
-    DisposableEffect(bridge) {
+    DisposableEffect(bridge, webViewRef) {
+        SmftaBackgroundAssistantService.webWakeCallback = { payloadJson: String ->
+            val view = webViewRef
+            if (view != null) {
+                view.post {
+                    view.evaluateJavascript(
+                        "window.__onSmftaNativeWakeCommand && window.__onSmftaNativeWakeCommand(${JSONObject.quote(payloadJson)});",
+                        null
+                    )
+                }
+                true
+            } else {
+                false
+            }
+        }
         onDispose {
+            SmftaBackgroundAssistantService.webWakeCallback = null
             bridge.shutdown()
         }
     }

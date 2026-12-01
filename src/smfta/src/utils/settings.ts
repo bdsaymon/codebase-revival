@@ -153,6 +153,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   crossModelMemoryCarryover: true,
   simpleEntryRequireOnLoad: false,
   simpleEntryPasscode: '',
+  androidBackgroundAssistant: true,
+  androidWakeWordEnabled: true,
+  androidWakeWordSmft: true,
+  androidWakeWordMyAgent: true,
+  androidVoiceResponseEnabled: true,
 };
 
 
@@ -546,6 +551,26 @@ export function sanitizeSettings(input: unknown): AppSettings {
       DEFAULT_SETTINGS.simpleEntryRequireOnLoad ?? false
     ),
     simpleEntryPasscode: str(raw.simpleEntryPasscode, '').trim().slice(0, 80),
+    androidBackgroundAssistant: bool(
+      raw.androidBackgroundAssistant,
+      DEFAULT_SETTINGS.androidBackgroundAssistant ?? true
+    ),
+    androidWakeWordEnabled: bool(
+      raw.androidWakeWordEnabled,
+      DEFAULT_SETTINGS.androidWakeWordEnabled ?? true
+    ),
+    androidWakeWordSmft: bool(
+      raw.androidWakeWordSmft,
+      DEFAULT_SETTINGS.androidWakeWordSmft ?? true
+    ),
+    androidWakeWordMyAgent: bool(
+      raw.androidWakeWordMyAgent,
+      DEFAULT_SETTINGS.androidWakeWordMyAgent ?? true
+    ),
+    androidVoiceResponseEnabled: bool(
+      raw.androidVoiceResponseEnabled,
+      DEFAULT_SETTINGS.androidVoiceResponseEnabled ?? true
+    ),
   };
 }
 

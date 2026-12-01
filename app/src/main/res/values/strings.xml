@@ -10,4 +10,5 @@
     <string name="tts_sample_text">SMFTA AI Pro অ্যান্ড্রয়েড নেটিভ ইঞ্জিন সচল আছে।</string>
     <string name="mic_permission_granted">Microphone permission granted for voice input.</string>
     <string name="mic_permission_denied">Microphone permission denied. Voice input requires microphone access.</string>
+    <string name="accessibility_service_description">SMFTA AI Pro Background Automation Engine — allows your voice assistant ("Hello SMFT" / "Hello My Agent") to open apps, click buttons, scroll screens, type text, read UI info, and execute multi-step phone commands on your behalf.</string>
 </resources>

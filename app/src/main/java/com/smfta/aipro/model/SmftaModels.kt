@@ -188,7 +188,12 @@ data class SmftaSettings(
     val showThinking: Boolean = true,
     val autoSpeakReplies: Boolean = false,
     val customSystemPrompt: String = "",
-    val memoryEnabled: Boolean = true
+    val memoryEnabled: Boolean = true,
+    val backgroundAssistantEnabled: Boolean = true,
+    val wakeWordEnabled: Boolean = true,
+    val smftWakeWordEnabled: Boolean = true,
+    val myAgentWakeWordEnabled: Boolean = true,
+    val voiceResponseEnabled: Boolean = true
 )
 
 data class ProviderTestResult(

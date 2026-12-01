@@ -1,0 +1,742 @@
+package com.smfta.aipro.service
+
+import android.Manifest
+import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.smfta.aipro.MainActivity
+import com.smfta.aipro.R
+import com.smfta.aipro.data.SmftaLocalStore
+import com.smfta.aipro.model.ChatMessage
+import com.smfta.aipro.network.SmftaAiClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.Locale
+
+class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var store: SmftaLocalStore
+    private var receiverRegistered = false
+
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    @Volatile
+    private var ttsReady = false
+    @Volatile
+    private var isSpeaking = false
+    @Volatile
+    private var isListening = false
+    @Volatile
+    private var awaitingFollowUpForWakeWord: String? = null
+    private var followUpExpiresAt: Long = 0L
+
+    private val unlockAndScreenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            if (action == Intent.ACTION_USER_PRESENT || action == Intent.ACTION_SCREEN_ON) {
+                val settings = store.loadSettings()
+                if (settings.backgroundAssistantEnabled && settings.wakeWordEnabled) {
+                    serviceState = "running_listening"
+                    updateForegroundNotification()
+                    scheduleListeningRestart(150L)
+                }
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        store = SmftaLocalStore(applicationContext)
+
+        if (!hasMicPermission()) {
+            isServiceRunning = false
+            serviceState = "awaiting_mic_permission"
+            lastLifecycleBlockReason = "Microphone permission (RECORD_AUDIO) not granted"
+            stopSelf()
+            return
+        }
+
+        isServiceRunning = true
+        serviceState = "running_standby"
+        lastLifecycleBlockReason = null
+
+        createNotificationChannel()
+        if (!startForegroundWithMicrophoneType(buildForegroundNotification())) {
+            isServiceRunning = false
+            serviceState = "awaiting_foreground_or_accessibility"
+            stopSelf()
+            return
+        }
+
+        try {
+            tts = TextToSpeech(applicationContext, this)
+        } catch (_: Throwable) {
+            ttsReady = false
+        }
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(unlockAndScreenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(unlockAndScreenReceiver, filter)
+            }
+            receiverRegistered = true
+        } catch (_: Throwable) {
+            receiverRegistered = false
+        }
+
+        scheduleListeningRestart(250L)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action.orEmpty()
+        if (action == ACTION_STOP_BACKGROUND_AGENT) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val settings = store.loadSettings()
+        if (!settings.backgroundAssistantEnabled) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (!hasMicPermission()) {
+            serviceState = "awaiting_mic_permission"
+            lastLifecycleBlockReason = "Microphone permission (RECORD_AUDIO) not granted"
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        updateForegroundNotification()
+        if (
+            action == ACTION_UNLOCK_READY ||
+            action == ACTION_RELOAD_CONFIG ||
+            action == ACTION_ACCESSIBILITY_CONNECTED ||
+            action == ACTION_BOOT_READY
+        ) {
+            scheduleListeningRestart(120L)
+        } else if (!isListening && !isSpeaking) {
+            scheduleListeningRestart(200L)
+        }
+
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onInit(status: Int) {
+        ttsReady = (status == TextToSpeech.SUCCESS)
+        if (ttsReady) {
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    isSpeaking = true
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    isSpeaking = false
+                    scheduleListeningRestart(300L)
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    isSpeaking = false
+                    scheduleListeningRestart(400L)
+                }
+            })
+        }
+    }
+
+    private fun hasMicPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            applicationContext,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun scheduleListeningRestart(delayMs: Long) {
+        mainHandler.removeCallbacks(restartRunnable)
+        mainHandler.postDelayed(restartRunnable, delayMs)
+    }
+
+    private val restartRunnable = Runnable {
+        startContinuousWakeWordListening()
+    }
+
+    private fun startContinuousWakeWordListening() {
+        val settings = store.loadSettings()
+        if (!settings.backgroundAssistantEnabled) {
+            stopListeningInternal()
+            serviceState = "stopped"
+            return
+        }
+        if (!settings.wakeWordEnabled || (!settings.smftWakeWordEnabled && !settings.myAgentWakeWordEnabled)) {
+            stopListeningInternal()
+            serviceState = "running_standby"
+            updateForegroundNotification()
+            return
+        }
+        if (!hasMicPermission()) {
+            stopListeningInternal()
+            serviceState = "running_standby"
+            updateForegroundNotification()
+            return
+        }
+        if (isSpeaking) return
+
+        try {
+            if (!SpeechRecognizer.isRecognitionAvailable(applicationContext)) {
+                serviceState = "running_standby"
+                return
+            }
+
+            if (speechRecognizer == null) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(applicationContext).apply {
+                    setRecognitionListener(recognitionListener)
+                }
+            }
+
+            val langTag = if (settings.replyLang == "en") "en-US" else "bn-BD"
+            val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            }
+
+            speechRecognizer?.cancel()
+            speechRecognizer?.startListening(recIntent)
+            isListening = true
+            serviceState = "running_listening"
+            updateForegroundNotification()
+        } catch (_: Throwable) {
+            isListening = false
+            serviceState = "running_standby"
+        }
+    }
+
+    private fun stopListeningInternal() {
+        isListening = false
+        try {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        } catch (_: Throwable) {
+            // Ignore
+        }
+        speechRecognizer = null
+    }
+
+    private val recognitionListener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {
+            isListening = true
+            serviceState = "running_listening"
+        }
+
+        override fun onBeginningOfSpeech() {}
+        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onBufferReceived(buffer: ByteArray?) {}
+
+        override fun onEndOfSpeech() {
+            isListening = false
+        }
+
+        override fun onError(error: Int) {
+            isListening = false
+            val settings = store.loadSettings()
+            if (settings.backgroundAssistantEnabled && settings.wakeWordEnabled && !isSpeaking) {
+                scheduleListeningRestart(900L)
+            }
+        }
+
+        override fun onResults(results: Bundle?) {
+            isListening = false
+            val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+            val topTranscript = matches.firstOrNull()?.trim().orEmpty()
+            if (topTranscript.isNotEmpty()) {
+                handleRecognizedSpeech(topTranscript)
+            } else {
+                scheduleListeningRestart(500L)
+            }
+        }
+
+        override fun onPartialResults(partialResults: Bundle?) {}
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+    }
+
+    fun handleRecognizedSpeech(transcript: String) {
+        val settings = store.loadSettings()
+        if (!settings.backgroundAssistantEnabled || !settings.wakeWordEnabled) {
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val activeFollowUpWake = awaitingFollowUpForWakeWord
+        if (activeFollowUpWake != null && now <= followUpExpiresAt) {
+            awaitingFollowUpForWakeWord = null
+            followUpExpiresAt = 0L
+            lastWakeWordDetected = activeFollowUpWake
+            processBackgroundUserCommand(activeFollowUpWake, transcript)
+            return
+        }
+
+        val match = SmftaWakeWordMatcher.matchTranscript(
+            rawTranscript = transcript,
+            wakeWordEnabled = settings.wakeWordEnabled,
+            smftEnabled = settings.smftWakeWordEnabled,
+            myAgentEnabled = settings.myAgentWakeWordEnabled
+        )
+
+        if (!match.matched || match.wakeWord == null) {
+            scheduleListeningRestart(400L)
+            return
+        }
+
+        val detectedWake = match.wakeWord
+        lastWakeWordDetected = detectedWake
+        updateForegroundNotification()
+
+        if (match.commandAfterWakeWord.isNotBlank()) {
+            processBackgroundUserCommand(detectedWake, match.commandAfterWakeWord)
+        } else {
+            // Wake word spoken alone ("Hello SMFT" / "Hello My Agent"): enter 12s command window and respond
+            awaitingFollowUpForWakeWord = detectedWake
+            followUpExpiresAt = System.currentTimeMillis() + 12_000L
+            if (settings.voiceResponseEnabled) {
+                val greeting = if (settings.replyLang == "en") {
+                    "Yes, $detectedWake is ready. How can I help?"
+                } else {
+                    "জি বলুন, আমি শুনছি। কী করতে পারি?"
+                }
+                speakInBackground(greeting, if (settings.replyLang == "en") "en-US" else "bn-BD")
+            } else {
+                scheduleListeningRestart(250L)
+            }
+        }
+    }
+
+    private fun processBackgroundUserCommand(wakeWord: String, userCommand: String) {
+        serviceState = "responding"
+        updateForegroundNotification()
+
+        // 1. If WebView is active and attached, forward to it so live UI and Web AI Engine handle the turn
+        val forwardedToWeb = webWakeCallback?.invoke(
+            JSONObject().apply {
+                put("wakeWord", wakeWord)
+                put("command", userCommand)
+                put("fullTranscript", "$wakeWord $userCommand")
+            }.toString()
+        ) ?: false
+
+        if (forwardedToWeb) {
+            scheduleListeningRestart(1200L)
+            return
+        }
+
+        // 2. Execute in background via the synced SMFTA AI Engine and Accessibility Service on IO dispatcher
+        serviceScope.launch {
+            val directAction = SmftaWakeWordMatcher.inferDirectCommandFromSpeech(userCommand)
+            var initialActionFeedback = ""
+            if (directAction != null) {
+                val actionRes = withContext(Dispatchers.IO) {
+                    SmftaAccessibilityService.executeCommand(applicationContext, directAction)
+                }
+                lastActionSummary = "${actionRes.optString("actionType")}: ${actionRes.optString("message")}"
+                initialActionFeedback = "\n\n[ANDROID_ACTION_RESULT] $actionRes"
+            }
+
+            val settings = store.loadSettings()
+            val profiles = store.loadProfiles()
+            val activeProfile = profiles.firstOrNull { it.id == settings.activeProfileId }
+                ?: profiles.first()
+            val memories = store.loadMemories()
+            val sessions = store.loadSessions().toMutableList()
+            val targetSession = sessions.firstOrNull()
+
+            val promptForAi = buildString {
+                append(userCommand)
+                if (initialActionFeedback.isNotBlank()) {
+                    append(initialActionFeedback)
+                }
+                append(
+                    "\n\n[Background Android Voice Mode: Keep your spoken answer clear and natural. " +
+                        "If phone automation is needed, include ⟦ANDROID_ACTION:{\"type\":\"...\"}⟧.]"
+                )
+            }
+
+            val userMsg = ChatMessage(
+                id = "bg_u_${System.currentTimeMillis()}",
+                role = "user",
+                text = userCommand
+            )
+            val history = (targetSession?.messages.orEmpty() + userMsg.copy(text = promptForAi))
+
+            try {
+                val aiOutput = SmftaAiClient.streamChatCompletion(
+                    profile = activeProfile,
+                    settings = settings,
+                    history = history,
+                    memories = memories,
+                    onChunk = { _, _ -> }
+                )
+
+                val (cleanReply, aiCommands) = SmftaWakeWordMatcher.extractAutomationDirectives(aiOutput.cleanText)
+                val stepOutcomes = mutableListOf<String>()
+                for (cmd in aiCommands) {
+                    val res = withContext(Dispatchers.IO) {
+                        SmftaAccessibilityService.executeCommand(applicationContext, cmd)
+                    }
+                    val summary = "${res.optString("actionType")}: ${res.optString("message")}"
+                    lastActionSummary = summary
+                    stepOutcomes.add(summary)
+                }
+
+                val finalReplyText = buildString {
+                    append(cleanReply)
+                    if (stepOutcomes.isNotEmpty() && cleanReply.isBlank()) {
+                        append(stepOutcomes.joinToString(". "))
+                    }
+                }.ifBlank { "আপনার নির্দেশ সম্পন্ন হয়েছে।" }
+
+                if (targetSession != null) {
+                    val aiMsg = ChatMessage(
+                        id = "bg_a_${System.currentTimeMillis()}",
+                        role = "ai",
+                        text = finalReplyText,
+                        thinking = aiOutput.thinkingText
+                    )
+                    sessions[0] = targetSession.copy(
+                        messages = targetSession.messages + userMsg + aiMsg,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    store.saveSessions(sessions)
+                }
+
+                if (settings.voiceResponseEnabled) {
+                    val hasBengali = finalReplyText.any { it in '\u0980'..'\u09FF' }
+                    speakInBackground(finalReplyText, if (hasBengali) "bn-BD" else "en-US")
+                } else {
+                    serviceState = "running_listening"
+                    scheduleListeningRestart(400L)
+                }
+            } catch (_: Throwable) {
+                val fallbackSpeak = if (directAction != null && lastActionSummary != null) {
+                    lastActionSummary.orEmpty()
+                } else {
+                    "দুঃখিত, ব্যাকগ্রাউন্ডে উত্তর দিতে সমস্যা হয়েছে।"
+                }
+                if (settings.voiceResponseEnabled && fallbackSpeak.isNotBlank()) {
+                    speakInBackground(fallbackSpeak, "bn-BD")
+                } else {
+                    serviceState = "running_listening"
+                    scheduleListeningRestart(800L)
+                }
+            }
+        }
+    }
+
+    private fun speakInBackground(text: String, langTag: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || !ttsReady || tts == null) {
+            scheduleListeningRestart(400L)
+            return
+        }
+        try {
+            stopListeningInternal()
+            isSpeaking = true
+            tts?.language = Locale.forLanguageTag(langTag)
+            tts?.setSpeechRate(1.0f)
+            tts?.speak(
+                clean.take(3500),
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "smfta_bg_tts_${System.currentTimeMillis()}"
+            )
+        } catch (_: Throwable) {
+            isSpeaking = false
+            scheduleListeningRestart(500L)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "SMFTA Background AI Agent",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Background wake-word detection (SMFT / My Agent) and voice assistant"
+                setShowBadge(false)
+            }
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildForegroundNotification(): Notification {
+        val settings = store.loadSettings()
+        val activeNames = mutableListOf<String>()
+        if (settings.wakeWordEnabled) {
+            if (settings.smftWakeWordEnabled) activeNames.add("\"Hello SMFT\"")
+            if (settings.myAgentWakeWordEnabled) activeNames.add("\"Hello My Agent\"")
+        }
+        val subtitle = if (!settings.wakeWordEnabled || activeNames.isEmpty()) {
+            "Background Agent Standby (Wake Word OFF)"
+        } else {
+            "Ready · Say ${activeNames.joinToString(" or ")}"
+        }
+
+        val launchIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val contentIntent = PendingIntent.getActivity(applicationContext, 0, launchIntent, pendingFlags)
+
+        return NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("SMFTA AI Pro — Background Agent")
+            .setContentText(subtitle)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(contentIntent)
+            .build()
+    }
+
+    private fun updateForegroundNotification() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.notify(NOTIFICATION_ID, buildForegroundNotification())
+        } catch (_: Throwable) {
+            // Ignore
+        }
+    }
+
+    private fun startForegroundWithMicrophoneType(notification: Notification): Boolean {
+        if (!hasMicPermission()) {
+            lastLifecycleBlockReason = "Microphone permission (RECORD_AUDIO) not granted"
+            return false
+        }
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: Throwable) {
+            lastLifecycleBlockReason = "startForeground(MICROPHONE) blocked by OS: ${e.javaClass.simpleName}"
+            false
+        }
+    }
+
+    override fun onDestroy() {
+        isServiceRunning = false
+        if (serviceState != "awaiting_mic_permission" && serviceState != "awaiting_foreground_or_accessibility") {
+            serviceState = "stopped"
+        }
+        mainHandler.removeCallbacksAndMessages(null)
+        serviceScope.cancel()
+        stopListeningInternal()
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(unlockAndScreenReceiver)
+            } catch (_: Throwable) {
+                // Ignore
+            } finally {
+                receiverRegistered = false
+            }
+        }
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Throwable) {
+            // Ignore
+        }
+        super.onDestroy()
+    }
+
+    companion object {
+        const val CHANNEL_ID = "smfta_bg_agent_channel"
+        const val NOTIFICATION_ID = 1901
+        const val ACTION_START_BACKGROUND_AGENT = "com.smfta.aipro.action.START_BG_AGENT"
+        const val ACTION_STOP_BACKGROUND_AGENT = "com.smfta.aipro.action.STOP_BG_AGENT"
+        const val ACTION_UNLOCK_READY = "com.smfta.aipro.action.UNLOCK_READY"
+        const val ACTION_RELOAD_CONFIG = "com.smfta.aipro.action.RELOAD_CONFIG"
+        const val ACTION_ACCESSIBILITY_CONNECTED = "com.smfta.aipro.action.ACCESSIBILITY_CONNECTED"
+        const val ACTION_BOOT_READY = "com.smfta.aipro.action.BOOT_READY"
+
+        @Volatile
+        var isServiceRunning: Boolean = false
+            internal set
+
+        @Volatile
+        var serviceState: String = "stopped"
+            internal set
+
+        @Volatile
+        var lastWakeWordDetected: String? = null
+
+        @Volatile
+        var lastActionSummary: String? = null
+
+        @Volatile
+        var lastLifecycleBlockReason: String? = null
+            internal set
+
+        @Volatile
+        var webWakeCallback: ((String) -> Boolean)? = null
+
+        fun hasRecordAudioPermission(context: Context): Boolean {
+            return ContextCompat.checkSelfPermission(
+                context.applicationContext,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        fun isProcessInForeground(context: Context): Boolean {
+            if (MainActivity.isActivityVisible) return true
+            return try {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val running = am?.runningAppProcesses.orEmpty()
+                val myPid = android.os.Process.myPid()
+                running.any { proc ->
+                    proc.pid == myPid &&
+                        proc.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+                }
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        /**
+         * Verifies whether Android 14, 15, and 16 allow starting or updating a
+         * FOREGROUND_SERVICE_TYPE_MICROPHONE service right now.
+         *
+         * Under Android 14+ (API 34+), a microphone ForegroundService CANNOT be started
+         * from the background (e.g., from ACTION_BOOT_COMPLETED or an implicit broadcast)
+         * unless:
+         * 1. RECORD_AUDIO runtime permission is granted, AND
+         * 2. Either the service is already running, OR the app has a visible foreground
+         *    Activity, OR the user-enabled SmftaAccessibilityService is actively connected.
+         */
+        fun canStartMicrophoneForegroundService(
+            context: Context,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): Boolean {
+            if (!hasRecordAudioPermission(context)) {
+                lastLifecycleBlockReason = "Microphone permission (RECORD_AUDIO) is not granted"
+                return false
+            }
+            if (isServiceRunning) {
+                return true
+            }
+            if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val eligibleOnAndroid14Plus =
+                    isProcessInForeground(context) || SmftaAccessibilityService.instance != null
+                if (!eligibleOnAndroid14Plus) {
+                    lastLifecycleBlockReason =
+                        "Android 14+ blocks background microphone FGS start without visible Activity or active AccessibilityService"
+                    return false
+                }
+            }
+            return true
+        }
+
+        fun syncServiceLifecycle(
+            context: Context,
+            action: String = ACTION_RELOAD_CONFIG,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): Boolean {
+            val appCtx = context.applicationContext
+            val store = SmftaLocalStore(appCtx)
+            val settings = store.loadSettings()
+            val intent = Intent(appCtx, SmftaBackgroundAssistantService::class.java).apply {
+                this.action = if (settings.backgroundAssistantEnabled) action else ACTION_STOP_BACKGROUND_AGENT
+            }
+
+            if (!settings.backgroundAssistantEnabled) {
+                lastLifecycleBlockReason = null
+                serviceState = "stopped"
+                if (isServiceRunning) {
+                    try {
+                        appCtx.stopService(intent)
+                    } catch (_: Throwable) {
+                        // Ignore
+                    }
+                }
+                return false
+            }
+
+            if (!hasRecordAudioPermission(appCtx)) {
+                serviceState = "awaiting_mic_permission"
+                lastLifecycleBlockReason = "Microphone permission (RECORD_AUDIO) is not granted"
+                if (isServiceRunning) {
+                    try {
+                        appCtx.stopService(intent)
+                    } catch (_: Throwable) {
+                        // Ignore
+                    }
+                }
+                return false
+            }
+
+            if (!canStartMicrophoneForegroundService(appCtx, sdkInt)) {
+                serviceState = "awaiting_foreground_or_accessibility"
+                return false
+            }
+
+            return try {
+                lastLifecycleBlockReason = null
+                if (sdkInt >= Build.VERSION_CODES.O) {
+                    appCtx.startForegroundService(intent)
+                } else {
+                    appCtx.startService(intent)
+                }
+                true
+            } catch (e: Throwable) {
+                serviceState = "awaiting_foreground_or_accessibility"
+                lastLifecycleBlockReason = "OS blocked ForegroundService start: ${e.javaClass.simpleName}"
+                false
+            }
+        }
+    }
+}

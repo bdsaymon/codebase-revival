@@ -693,6 +693,16 @@ export interface AppSettings {
   simpleEntryRequireOnLoad?: boolean;
   /** Optional local passcode hint/state for Simple Name + Password lock. */
   simpleEntryPasscode?: string;
+  /** Native Android Background Assistant ON/OFF */
+  androidBackgroundAssistant?: boolean;
+  /** Native Android Wake Word master switch ON/OFF */
+  androidWakeWordEnabled?: boolean;
+  /** Native Android "SMFT" Wake Word ON/OFF */
+  androidWakeWordSmft?: boolean;
+  /** Native Android "My Agent" Wake Word ON/OFF */
+  androidWakeWordMyAgent?: boolean;
+  /** Native Android Background Voice Response (TTS) ON/OFF */
+  androidVoiceResponseEnabled?: boolean;
 }
 
 export type ResponseStylePreset =

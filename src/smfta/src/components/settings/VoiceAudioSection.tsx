@@ -1,10 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Mic, Volume2, Play, Square } from 'lucide-react';
+import {
+  Mic,
+  Volume2,
+  Play,
+  Square,
+  Smartphone,
+  ShieldCheck,
+  BatteryCharging,
+  Activity,
+} from 'lucide-react';
 import { AppSettings } from '../../types';
 import {
   bilingualSpeechPlayer,
   resolveTtsVoicePersona,
 } from '../../utils/voiceEngine';
+import {
+  androidBackgroundAgentController,
+  AndroidBackgroundAgentStatus,
+} from '../../utils/androidBackgroundAgent';
 import {
   SettingSelect,
   SettingToggle,
@@ -26,6 +39,9 @@ export const VoiceAudioSection: React.FC<VoiceAudioSectionProps> = ({
 }) => {
   const [testingSpeech, setTestingSpeech] = useState(false);
   const [testUsingBackup, setTestUsingBackup] = useState(false);
+  const [agentStatus, setAgentStatus] = useState<AndroidBackgroundAgentStatus>(
+    () => androidBackgroundAgentController.getStatus()
+  );
 
   const vlang = settings.vlang || 'bn-BD';
   const voiceSpeed =
@@ -49,6 +65,14 @@ export const VoiceAudioSection: React.FC<VoiceAudioSectionProps> = ({
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    androidBackgroundAgentController.syncSettings(settings);
+    const unsub = androidBackgroundAgentController.subscribe((st) => {
+      setAgentStatus(st);
+    });
+    return unsub;
+  }, [settings]);
 
   const handleTestVoice = () => {
     if (testingSpeech) {
@@ -77,6 +101,26 @@ export const VoiceAudioSection: React.FC<VoiceAudioSectionProps> = ({
     });
     notify?.(`ভয়েস টেস্ট চালু হয়েছে (${resolvedPersona})`);
   };
+
+  const bgAssistantOn = settings.androidBackgroundAssistant !== false;
+  const wakeWordOn = settings.androidWakeWordEnabled !== false;
+  const smftWakeOn = settings.androidWakeWordSmft !== false;
+  const myAgentWakeOn = settings.androidWakeWordMyAgent !== false;
+  const voiceResponseOn = settings.androidVoiceResponseEnabled !== false;
+
+  const serviceStatusText = !bgAssistantOn
+    ? 'Stopped (Background Assistant OFF)'
+    : !wakeWordOn || (!smftWakeOn && !myAgentWakeOn)
+      ? 'Standby (Wake Word OFF)'
+      : agentStatus.serviceState === 'running_listening' ||
+          agentStatus.serviceRunning
+        ? `Active · Listening (${[
+            smftWakeOn ? '"Hello SMFT"' : null,
+            myAgentWakeOn ? '"Hello My Agent"' : null,
+          ]
+            .filter(Boolean)
+            .join(', ')})`
+        : 'Ready on Unlock / Standby';
 
   return (
     <div className="space-y-3" data-testid="settings-section-voice">
@@ -209,6 +253,203 @@ export const VoiceAudioSection: React.FC<VoiceAudioSectionProps> = ({
           />
         </div>
       </SettingsCard>
+
+      {/* Native Android Integration — Background AI Agent (9 Required Controls) */}
+      <SettingsCard
+        title="Native Android Integration — Background AI Agent"
+        testId="android-background-agent-card"
+        rightSlot={
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--primary)]">
+            <Smartphone className="w-3.5 h-3.5" />
+            {agentStatus.isNativeAndroid ? 'Android APK Connected' : 'Hybrid Bridge'}
+          </span>
+        }
+      >
+        {/* 1. Background Assistant ON/OFF */}
+        <SettingToggle
+          label="Background Assistant"
+          description="ফোন Unlock করার পর এবং অ্যাপের বাইরে ব্যাকগ্রাউন্ডে Assistant প্রস্তুত রাখবে"
+          checked={bgAssistantOn}
+          testId="android-bg-assistant-toggle"
+          onChange={(v) => onUpdate({ androidBackgroundAssistant: v })}
+        />
+
+        {/* 2. Wake Word ON/OFF */}
+        <SettingToggle
+          label="Wake Word Detection"
+          description="নির্দিষ্ট Wake Word শুনলেই Assistant সক্রিয় হয়ে সাড়া দেবে"
+          checked={wakeWordOn}
+          disabled={!bgAssistantOn}
+          testId="android-wake-word-toggle"
+          onChange={(v) => onUpdate({ androidWakeWordEnabled: v })}
+        />
+
+        {/* 3. SMFT Wake Word */}
+        <SettingToggle
+          label='SMFT Wake Word ("Hello SMFT")'
+          description='"Hello SMFT" বললে Assistant সক্রিয় হবে'
+          checked={smftWakeOn}
+          disabled={!bgAssistantOn || !wakeWordOn}
+          testId="android-wake-smft-toggle"
+          onChange={(v) => onUpdate({ androidWakeWordSmft: v })}
+        />
+
+        {/* 4. My Agent Wake Word */}
+        <SettingToggle
+          label='My Agent Wake Word ("Hello My Agent")'
+          description='"Hello My Agent" বললে Assistant সক্রিয় হবে'
+          checked={myAgentWakeOn}
+          disabled={!bgAssistantOn || !wakeWordOn}
+          testId="android-wake-my-agent-toggle"
+          onChange={(v) => onUpdate({ androidWakeWordMyAgent: v })}
+        />
+
+        {/* 5. Voice Response ON/OFF */}
+        <SettingToggle
+          label="Voice Response"
+          description="ব্যাকগ্রাউন্ডে ও অ্যাপের বাইরে ভয়েসের মাধ্যমে উত্তর শোনাবে"
+          checked={voiceResponseOn}
+          disabled={!bgAssistantOn}
+          testId="android-voice-response-toggle"
+          onChange={(v) => onUpdate({ androidVoiceResponseEnabled: v })}
+        />
+
+        {/* 6. Background Microphone Permission */}
+        <div
+          data-testid="android-mic-permission-row"
+          className="flex items-center justify-between gap-4 py-2.5 border-b border-[var(--border)]"
+        >
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-medium text-[var(--ink)]">
+              Background Microphone Permission
+            </div>
+            <div className="text-[11.5px] text-[var(--ink-dim)]">
+              {agentStatus.micPermissionGranted
+                ? 'Granted — মাইক্রোফোন অনুমতি সক্রিয় আছে'
+                : 'Not Granted — ব্যাকগ্রাউন্ড ভয়েসের জন্য মাইক্রোফোন অনুমতি দিন'}
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="android-mic-permission-btn"
+            onClick={async () => {
+              const granted =
+                await androidBackgroundAgentController.requestMicrophonePermission();
+              notify?.(
+                granted
+                  ? 'Microphone permission granted'
+                  : 'Microphone permission request sent'
+              );
+            }}
+            className="shrink-0 px-2.5 py-1 rounded-lg text-[11.5px] font-medium border border-[var(--border)] bg-[var(--surface-2)] text-[var(--ink)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+          >
+            {agentStatus.micPermissionGranted ? 'Granted ✓' : 'Grant Permission'}
+          </button>
+        </div>
+
+        {/* 7. Accessibility Permission */}
+        <div
+          data-testid="android-accessibility-permission-row"
+          className="flex items-center justify-between gap-4 py-2.5 border-b border-[var(--border)]"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[13.5px] font-medium text-[var(--ink)]">
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--primary)] shrink-0" />
+              <span>Accessibility Permission</span>
+            </div>
+            <div className="text-[11.5px] text-[var(--ink-dim)]">
+              {agentStatus.accessibilityEnabled
+                ? 'Enabled — অ্যাপ খোলা, বাটন ক্লিক, স্ক্রল ও মাল্টি-স্টেপ অটোমেশন সক্রিয়'
+                : 'ফোন অটোমেশন (Open App, Click, Scroll, Type, Back) চালাতে Accessibility চালু করুন'}
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="android-accessibility-permission-btn"
+            onClick={() => {
+              const opened =
+                androidBackgroundAgentController.openAccessibilitySettings();
+              notify?.(
+                opened
+                  ? 'Opening Android Accessibility Settings…'
+                  : 'Enable SMFTA Accessibility Service in Android Settings > Accessibility'
+              );
+            }}
+            className="shrink-0 px-2.5 py-1 rounded-lg text-[11.5px] font-medium border border-[var(--border)] bg-[var(--surface-2)] text-[var(--ink)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+          >
+            {agentStatus.accessibilityEnabled ? 'Enabled ✓' : 'Open Settings'}
+          </button>
+        </div>
+
+        {/* 8. Background Service Status */}
+        <div
+          data-testid="android-service-status-row"
+          className="flex items-center justify-between gap-4 py-2.5 border-b border-[var(--border)]"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[13.5px] font-medium text-[var(--ink)]">
+              <Activity className="w-3.5 h-3.5 text-[var(--primary)] shrink-0" />
+              <span>Background Service Status</span>
+            </div>
+            <div
+              data-testid="android-service-status-text"
+              className="text-[11.5px] text-[var(--ink-dim)]"
+            >
+              {serviceStatusText}
+              {agentStatus.lastWakeWordDetected
+                ? ` · Last Wake: ${agentStatus.lastWakeWordDetected}`
+                : ''}
+            </div>
+          </div>
+          <span
+            data-testid="android-service-status-badge"
+            className={`shrink-0 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+              bgAssistantOn && wakeWordOn && (smftWakeOn || myAgentWakeOn)
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
+                : 'bg-[var(--surface-2)] border-[var(--border)] text-[var(--ink-dim)]'
+            }`}
+          >
+            {bgAssistantOn ? 'ON' : 'OFF'}
+          </span>
+        </div>
+
+        {/* 9. Battery Optimization Guidance */}
+        <div
+          data-testid="android-battery-guidance-row"
+          className="flex items-center justify-between gap-4 py-2.5"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[13.5px] font-medium text-[var(--ink)]">
+              <BatteryCharging className="w-3.5 h-3.5 text-[var(--primary)] shrink-0" />
+              <span>Battery Optimization Guidance</span>
+            </div>
+            <div className="text-[11.5px] text-[var(--ink-dim)]">
+              {agentStatus.batteryOptimizationIgnored
+                ? 'Unrestricted — ব্যাকগ্রাউন্ডে নিরবচ্ছিন্নভাবে চলার জন্য অপ্টিমাইজেশন মুক্ত'
+                : 'ফোন লক/আনলক ও ব্যাকগ্রাউন্ডে সার্ভিস চালু রাখতে Battery setting-এ "Unrestricted" করুন'}
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="android-battery-guidance-btn"
+            onClick={() => {
+              const opened =
+                androidBackgroundAgentController.requestIgnoreBatteryOptimizations();
+              notify?.(
+                opened
+                  ? 'Opening Android Battery Optimization Settings…'
+                  : 'Set SMFTA AI Pro Battery Usage to "Unrestricted" in Android App Info'
+              );
+            }}
+            className="shrink-0 px-2.5 py-1 rounded-lg text-[11.5px] font-medium border border-[var(--border)] bg-[var(--surface-2)] text-[var(--ink)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+          >
+            {agentStatus.batteryOptimizationIgnored
+              ? 'Unrestricted ✓'
+              : 'Configure'}
+          </button>
+        </div>
+      </SettingsCard>
     </div>
   );
 };
+

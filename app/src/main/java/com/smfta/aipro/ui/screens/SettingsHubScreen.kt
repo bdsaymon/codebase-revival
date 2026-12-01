@@ -82,7 +82,12 @@ fun SettingsHubScreen(
     onSelectReplyLang: (String) -> Unit,
     onToggleShowThinking: (Boolean) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
-    onSaveCustomPrompt: (String) -> Unit
+    onSaveCustomPrompt: (String) -> Unit,
+    onToggleBackgroundAssistant: (Boolean) -> Unit = {},
+    onToggleWakeWord: (Boolean) -> Unit = {},
+    onToggleSmftWakeWord: (Boolean) -> Unit = {},
+    onToggleMyAgentWakeWord: (Boolean) -> Unit = {},
+    onToggleVoiceResponse: (Boolean) -> Unit = {}
 ) {
     val activeProfile = uiState.activeProfile
     val accentColor = uiState.accentOption.color
@@ -487,10 +492,239 @@ fun SettingsHubScreen(
             }
         }
 
-        // 5. System Diagnostics & Native Audio Test
+        // 5. Native Android Integration — Background AI Agent (9 Required Controls)
+        item {
+            val statusJson = remember(
+                uiState.settings.backgroundAssistantEnabled,
+                uiState.settings.wakeWordEnabled,
+                uiState.settings.smftWakeWordEnabled,
+                uiState.settings.myAgentWakeWordEnabled,
+                uiState.settings.voiceResponseEnabled
+            ) {
+                runCatching { org.json.JSONObject(bridge.getBackgroundAgentStatus()) }.getOrNull()
+            }
+            val micGranted = statusJson?.optBoolean("micPermissionGranted", false) ?: false
+            val accessibilityEnabled = statusJson?.optBoolean("accessibilityEnabled", false) ?: false
+            val serviceRunning = statusJson?.optBoolean("serviceRunning", false) ?: false
+            val batteryIgnored = statusJson?.optBoolean("batteryOptimizationIgnored", false) ?: false
+
+            SettingsCard(
+                title = "৫. Native Android Integration — Background AI Agent",
+                subtitle = "ফোন Unlock ও ব্যাকগ্রাউন্ডে \"Hello SMFT\" এবং \"Hello My Agent\" Wake Word ও Phone Automation নিয়ন্ত্রণ করুন"
+            ) {
+                // 1. Background Assistant ON/OFF
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Background Assistant ON/OFF", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "ফোন Unlock করার পর অ্যাপের বাইরে ব্যাকগ্রাউন্ডেও Assistant প্রস্তুত রাখুন",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.settings.backgroundAssistantEnabled,
+                        onCheckedChange = onToggleBackgroundAssistant,
+                        modifier = Modifier.testTag("native_bg_assistant_switch")
+                    )
+                }
+
+                // 2. Wake Word ON/OFF
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Wake Word ON/OFF", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "নির্দিষ্ট Wake Word শুনে স্বয়ংক্রিয়ভাবে Assistant সক্রিয় করুন",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.settings.wakeWordEnabled,
+                        onCheckedChange = onToggleWakeWord,
+                        modifier = Modifier.testTag("native_wake_word_switch")
+                    )
+                }
+
+                // 3. SMFT Wake Word
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("SMFT Wake Word", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "\"Hello SMFT\" বললে Assistant সাড়া দেবে",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.settings.smftWakeWordEnabled,
+                        onCheckedChange = onToggleSmftWakeWord,
+                        enabled = uiState.settings.wakeWordEnabled,
+                        modifier = Modifier.testTag("native_wake_smft_switch")
+                    )
+                }
+
+                // 4. My Agent Wake Word
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("My Agent Wake Word", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "\"Hello My Agent\" বললে Assistant সাড়া দেবে",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.settings.myAgentWakeWordEnabled,
+                        onCheckedChange = onToggleMyAgentWakeWord,
+                        enabled = uiState.settings.wakeWordEnabled,
+                        modifier = Modifier.testTag("native_wake_my_agent_switch")
+                    )
+                }
+
+                // 5. Voice Response ON/OFF
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Voice Response ON/OFF", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Wake Word ও ব্যাকগ্রাউন্ড কমান্ডের উত্তর ভয়েসে (TTS) শোনাবে",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.settings.voiceResponseEnabled,
+                        onCheckedChange = onToggleVoiceResponse,
+                        modifier = Modifier.testTag("native_voice_response_switch")
+                    )
+                }
+
+                // 6. Background Microphone Permission
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Background Microphone Permission", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (micGranted) "Granted (ব্যাকগ্রাউন্ড মাইক্রোফোন সক্রিয়)" else "Permission Required",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (micGranted) SmftaEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { bridge.requestMicrophonePermission() },
+                        modifier = Modifier.testTag("native_mic_permission_button")
+                    ) {
+                        Text(if (micGranted) "Granted" else "Allow Mic")
+                    }
+                }
+
+                // 7. Accessibility Permission
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Accessibility Permission", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (accessibilityEnabled) {
+                                "Enabled (Phone Automation সক্রিয়)"
+                            } else {
+                                "অ্যাপ খোলা, ক্লিক, স্ক্রল ও মাল্টি-স্টেপ অটোমেশনের জন্য প্রয়োজন"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (accessibilityEnabled) SmftaEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { bridge.openAccessibilitySettings() },
+                        modifier = Modifier.testTag("native_accessibility_button")
+                    ) {
+                        Text(if (accessibilityEnabled) "Active" else "Enable")
+                    }
+                }
+
+                // 8. Background Service Status
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Background Service Status", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (serviceRunning) {
+                                "Active • Listening after Unlock"
+                            } else if (uiState.settings.backgroundAssistantEnabled) {
+                                "Standby • Ready on Unlock"
+                            } else {
+                                "Paused"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (serviceRunning || uiState.settings.backgroundAssistantEnabled) {
+                                SmftaEmerald
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+
+                // 9. Battery Optimization Guidance
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Battery Optimization Guidance", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (batteryIgnored) {
+                                "Unrestricted (ব্যাকগ্রাউন্ড সার্ভিস বাধাহীন)"
+                            } else {
+                                "ব্যাকগ্রাউন্ডে Wake Word চালু রাখতে Battery Unrestricted করুন"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (batteryIgnored) SmftaEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { bridge.requestIgnoreBatteryOptimizations() },
+                        modifier = Modifier.testTag("native_battery_guidance_button")
+                    ) {
+                        Text(if (batteryIgnored) "Unrestricted" else "Configure")
+                    }
+                }
+            }
+        }
+
+        // 6. System Diagnostics & Native Audio Test
         item {
             SettingsCard(
-                title = "৫. অ্যান্ড্রয়েড নেটিভ সিস্টেম ডায়াগনস্টিকস",
+                title = "৬. অ্যান্ড্রয়েড নেটিভ সিস্টেম ডায়াগনস্টিকস",
                 subtitle = "SMFTA AI Pro v${BuildConfig.VERSION_NAME} • Kotlin + Jetpack Compose ইঞ্জিন"
             ) {
                 Text(

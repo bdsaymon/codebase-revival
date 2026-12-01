@@ -321,6 +321,13 @@ import {
   isStandaloneApkEnv,
   runStandaloneClientSideAI,
 } from './utils/apkClientFallback';
+import {
+  androidBackgroundAgentController,
+  executeAndroidAutomationCommand,
+  formatAutomationResultsForAi,
+  inferAutomationCommandFromUserQuery,
+  parseAndroidAutomationDirectives,
+} from './utils/androidBackgroundAgent';
 import { useAuth } from './context/AuthContext';
 import { getSupabase } from './utils/supabaseClient';
 import {
@@ -5486,13 +5493,36 @@ export default function App() {
         );
       }
 
+      // Execute any Native Android phone automation directives emitted by the AI Engine
+      const parsedAutomation = parseAndroidAutomationDirectives(finalText);
+      if (parsedAutomation.commands.length > 0) {
+        const actionResults = parsedAutomation.commands.map((cmd) => {
+          const res = executeAndroidAutomationCommand(cmd);
+          androidBackgroundAgentController.recordActionResult(res);
+          return res;
+        });
+        const feedbackBlock = formatAutomationResultsForAi(actionResults);
+        if (feedbackBlock) {
+          updateMessageInChat(chatId, aiMsgId, (m) => ({
+            ...m,
+            text: `${parsedAutomation.cleanText}\n\n\`\`\`text\n${feedbackBlock}\n\`\`\``,
+          }));
+        }
+      }
+
+      const shouldSpeakWakeReply =
+        pendingWakeVoiceReplyRef.current &&
+        settings.androidBackgroundAssistant !== false &&
+        settings.androidVoiceResponseEnabled !== false;
+      pendingWakeVoiceReplyRef.current = false;
+
       if (
         finalText.trim() &&
-        (settings.autoVoice || talkMode) &&
+        (settings.autoVoice || talkMode || shouldSpeakWakeReply) &&
         !voiceCallOpenRef.current &&
         !voiceCallOpen
       ) {
-        speakText(finalText, aiMsgId, () => {
+        speakText(parsedAutomation.cleanText || finalText, aiMsgId, () => {
           if (talkMode && !voiceCallOpenRef.current) {
             setTimeout(() => toggleMic(), 400);
           }
@@ -5742,6 +5772,62 @@ export default function App() {
       setActiveTaskPlan(null);
     }
   };
+
+  const pendingWakeVoiceReplyRef = useRef(false);
+  const handleSendRef = useRef(handleSend);
+  handleSendRef.current = handleSend;
+
+  useEffect(() => {
+    androidBackgroundAgentController.syncSettings(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    androidBackgroundAgentController.setWakeCommandHandler(
+      ({ wakeWord, command }) => {
+        if (settings.androidBackgroundAssistant === false) return;
+        const cleanCmd = command.trim();
+        if (!cleanCmd) {
+          showToast(
+            `Wake Word "${wakeWord}" active — বলুন কী করতে পারি`,
+            3200
+          );
+          if (settings.androidVoiceResponseEnabled !== false) {
+            const greeting =
+              settings.vlang === 'en-US' || settings.replyLang === 'en'
+                ? `Yes, ${wakeWord} is ready. How can I help you?`
+                : 'জি বলুন, আমি প্রস্তুত। কীভাবে সাহায্য করতে পারি?';
+            speakText(greeting, 'wake-greeting-' + Date.now());
+          }
+          return;
+        }
+
+        pendingWakeVoiceReplyRef.current =
+          settings.androidVoiceResponseEnabled !== false;
+
+        // If the user's spoken query is a direct phone automation command, execute it and pass the result to the AI Engine
+        const directCmd = inferAutomationCommandFromUserQuery(cleanCmd);
+        if (directCmd) {
+          const actionRes = executeAndroidAutomationCommand(directCmd);
+          androidBackgroundAgentController.recordActionResult(actionRes);
+          const formattedResult = formatAutomationResultsForAi([actionRes]);
+          void handleSendRef.current(
+            `${cleanCmd}\n\n${formattedResult}`
+          );
+        } else {
+          void handleSendRef.current(cleanCmd);
+        }
+      }
+    );
+    return () => {
+      androidBackgroundAgentController.setWakeCommandHandler(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    settings.androidBackgroundAssistant,
+    settings.androidVoiceResponseEnabled,
+    settings.vlang,
+    settings.replyLang,
+  ]);
 
   // v18.6.0 — open the loaded zip project in the Code Workspace (idle until Run click)
   const handleRunProject = () => {

@@ -125,6 +125,41 @@ class SmftaViewModel(application: Application) : AndroidViewModel(application) {
         updateSettings { it.copy(customSystemPrompt = prompt) }
     }
 
+    fun setBackgroundAssistantEnabled(enabled: Boolean) {
+        updateSettings { it.copy(backgroundAssistantEnabled = enabled) }
+        com.smfta.aipro.service.SmftaBackgroundAssistantService.syncServiceLifecycle(
+            getApplication<Application>().applicationContext
+        )
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        updateSettings { it.copy(wakeWordEnabled = enabled) }
+        com.smfta.aipro.service.SmftaBackgroundAssistantService.syncServiceLifecycle(
+            getApplication<Application>().applicationContext
+        )
+    }
+
+    fun setSmftWakeWordEnabled(enabled: Boolean) {
+        updateSettings { it.copy(smftWakeWordEnabled = enabled) }
+        com.smfta.aipro.service.SmftaBackgroundAssistantService.syncServiceLifecycle(
+            getApplication<Application>().applicationContext
+        )
+    }
+
+    fun setMyAgentWakeWordEnabled(enabled: Boolean) {
+        updateSettings { it.copy(myAgentWakeWordEnabled = enabled) }
+        com.smfta.aipro.service.SmftaBackgroundAssistantService.syncServiceLifecycle(
+            getApplication<Application>().applicationContext
+        )
+    }
+
+    fun setVoiceResponseEnabled(enabled: Boolean) {
+        updateSettings { it.copy(voiceResponseEnabled = enabled, autoSpeakReplies = enabled) }
+        com.smfta.aipro.service.SmftaBackgroundAssistantService.syncServiceLifecycle(
+            getApplication<Application>().applicationContext
+        )
+    }
+
     fun selectProviderProfile(profileId: String) {
         _uiState.update { it.copy(providerTestResult = null) }
         updateSettings { it.copy(activeProfileId = profileId) }

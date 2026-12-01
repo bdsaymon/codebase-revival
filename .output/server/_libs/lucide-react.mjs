@@ -176,6 +176,30 @@ var AudioLines = createLucideIcon("audio-lines", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var BatteryCharging = createLucideIcon("battery-charging", [
+	["path", {
+		d: "m11 7-3 5h4l-3 5",
+		key: "b4a64w"
+	}],
+	["path", {
+		d: "M14.856 6H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.935",
+		key: "lre1cr"
+	}],
+	["path", {
+		d: "M22 14v-4",
+		key: "14q9d5"
+	}],
+	["path", {
+		d: "M5.14 18H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2.936",
+		key: "13q5k0"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var BookOpen = createLucideIcon("book-open", [["path", {
 	d: "M12 7v14",
 	key: "1akyts"
@@ -2510,4 +2534,4 @@ var ZoomIn = createLucideIcon("zoom-in", [
 	}]
 ]);
 //#endregion
-export { LoaderCircle as $, BookOpen as $t, Send as A, EyeOff as At, PhoneOff as B, Clock as Bt, Smartphone as C, FileSpreadsheet as Ct, ShieldAlert as D, FileCode2 as Dt, ShieldCheck as E, FilePlus2 as Et, RefreshCw as F, Cpu as Ft, Moon as G, CircleAlert as Gt, PenLine as H, CirclePlay as Ht, Plus as I, Copy as It, Mic as J, ChevronLeft as Jt, Monitor as K, ChevronUp as Kt, Plug as L, Code as Lt, Save as M, Ellipsis as Mt, RotateCw as N, Download as Nt, Settings as O, FileArchive as Ot, RotateCcw as P, Database as Pt, Lock as Q, Brain as Qt, Play as R, CodeXml as Rt, Sparkles as S, FileText as St, Shield as T, FilePlus as Tt, Pause as U, CirclePause as Ut, Pencil as V, CircleX as Vt, NotebookPen as W, CircleCheck as Wt, MessageSquarePlus as X, Check as Xt, MessageSquare as Y, ChevronDown as Yt, Maximize2 as Z, ChartColumn as Zt, Tablet as _, Folder as _t, WandSparkles as a, Activity as an, Laptop as at, Sun as b, FolderOpen as bt, User as c, Image as ct, Trophy as d, HardDrive as dt, AudioLines as en, ListOrdered as et, TriangleAlert as f, Globe as ft, Terminal as g, Gauge as gt, ThumbsDown as h, GitCommitHorizontal as ht, Wrench as i, ArrowDown as in, Layers as it, Search as j, ExternalLink as jt, Settings2 as k, Eye as kt, Upload as l, ImagePlus as lt, ThumbsUp as m, GitBranch as mt, Zap as n, ArrowRight as nn, Lightbulb as nt, Volume2 as o, Keyboard as ot, Trash2 as p, GitPullRequest as pt, Minimize2 as q, ChevronRight as qt, X as r, ArrowLeft as rn, LayoutTemplate as rt, Video as s, KeyRound as st, ZoomIn as t, ArrowUp as tn, Link2 as tt, Unplug as u, History as ut, Table as v, FolderTree as vt, SlidersVertical as w, FileSearch as wt, Square as x, FolderKanban as xt, Swords as y, FolderPlus as yt, Pin as z, CloudUpload as zt };
+export { LoaderCircle as $, BookOpen as $t, Send as A, EyeOff as At, PhoneOff as B, Clock as Bt, Smartphone as C, FileSpreadsheet as Ct, ShieldAlert as D, FileCode2 as Dt, ShieldCheck as E, FilePlus2 as Et, RefreshCw as F, Cpu as Ft, Moon as G, CircleAlert as Gt, PenLine as H, CirclePlay as Ht, Plus as I, Copy as It, Mic as J, ChevronLeft as Jt, Monitor as K, ChevronUp as Kt, Plug as L, Code as Lt, Save as M, Ellipsis as Mt, RotateCw as N, Download as Nt, Settings as O, FileArchive as Ot, RotateCcw as P, Database as Pt, Lock as Q, Brain as Qt, Play as R, CodeXml as Rt, Sparkles as S, FileText as St, Shield as T, FilePlus as Tt, Pause as U, CirclePause as Ut, Pencil as V, CircleX as Vt, NotebookPen as W, CircleCheck as Wt, MessageSquarePlus as X, Check as Xt, MessageSquare as Y, ChevronDown as Yt, Maximize2 as Z, ChartColumn as Zt, Tablet as _, Folder as _t, WandSparkles as a, ArrowDown as an, Laptop as at, Sun as b, FolderOpen as bt, User as c, Image as ct, Trophy as d, HardDrive as dt, BatteryCharging as en, ListOrdered as et, TriangleAlert as f, Globe as ft, Terminal as g, Gauge as gt, ThumbsDown as h, GitCommitHorizontal as ht, Wrench as i, ArrowLeft as in, Layers as it, Search as j, ExternalLink as jt, Settings2 as k, Eye as kt, Upload as l, ImagePlus as lt, ThumbsUp as m, GitBranch as mt, Zap as n, ArrowUp as nn, Lightbulb as nt, Volume2 as o, Activity as on, Keyboard as ot, Trash2 as p, GitPullRequest as pt, Minimize2 as q, ChevronRight as qt, X as r, ArrowRight as rn, LayoutTemplate as rt, Video as s, KeyRound as st, ZoomIn as t, AudioLines as tn, Link2 as tt, Unplug as u, History as ut, Table as v, FolderTree as vt, SlidersVertical as w, FileSearch as wt, Square as x, FolderKanban as xt, Swords as y, FolderPlus as yt, Pin as z, CloudUpload as zt };

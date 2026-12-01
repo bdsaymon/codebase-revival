@@ -17,7 +17,7 @@ var CompositeBlock = class CompositeBlock {
 		/**
 		@internal Used only in list items
 		*/
-		this.blankFirstLine = false;
+		this.blank = false;
 		this.hashProp = [[NodeProp.contextHash, hash]];
 	}
 	addChild(child, pos) {
@@ -239,8 +239,13 @@ var DefaultSkipMarkup = {
 		bl.end = cx.lineStart + line.text.length;
 		return true;
 	},
-	[Type.ListItem](bl, _cx, line) {
-		if (line.next < 0 ? bl.blankFirstLine && bl.children.length == 1 : line.indent < line.baseIndent + bl.value) return false;
+	[Type.ListItem](bl, cx, line) {
+		if (line.next < 0) {
+			if (bl.blank) return false;
+		} else {
+			if (line.indent < line.baseIndent + bl.value) return false;
+			bl.blank = false;
+		}
 		line.moveBaseColumn(line.baseIndent + bl.value);
 		return true;
 	},
@@ -436,7 +441,7 @@ var DefaultBlockParsers = {
 		cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
 		cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
 		line.moveBaseColumn(newBase);
-		cx.block.blankFirstLine = newBase >= line.text.length;
+		cx.block.blank = line.basePos == line.text.length;
 		return null;
 	},
 	OrderedList(cx, line) {
@@ -447,7 +452,7 @@ var DefaultBlockParsers = {
 		cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
 		cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
 		line.moveBaseColumn(newBase);
-		cx.block.blankFirstLine = newBase == line.text.length;
+		cx.block.blank = line.basePos == line.text.length;
 		return null;
 	},
 	ATXHeading(cx, line) {
@@ -1278,7 +1283,7 @@ function parseURL(text, start, offset) {
 			let ch = text.charCodeAt(pos);
 			if (ch == 62 && !esc) return elt(Type.URL, start + offset, pos + 1 + offset);
 			if (ch == 60 && !esc || ch == 10) return false;
-			esc = ch == 92;
+			esc = !esc && ch == 92;
 		}
 		return null;
 	} else {
@@ -1757,7 +1762,7 @@ function hasPipe(str, start) {
 	}
 	return false;
 }
-var delimiterLine = /^[>\s]*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/;
+var delimiterLine = /^(?:\s*>)*(?:\s*\|)?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/;
 var TableParser = class {
 	constructor() {
 		this.rows = null;
@@ -2414,7 +2419,17 @@ function htmlTagCompletions() {
 	let result = htmlCompletionSource(new CompletionContext(EditorState.create({ extensions: htmlNoMatch }), 0, true));
 	return _tagCompletions = result ? result.options : [];
 }
-var nonPlainText = /code|horizontalrule|html|link|comment|processing|escape|entity|image|mark|url/i;
+var nonLinkContent = /link|processing|image|url/i;
+function crossesSide(node, range) {
+	let { from, to } = node;
+	if (to <= range.from || from >= range.to || from < range.from && to > range.to) return false;
+	let sNode = node.node, first = sNode.firstChild, last = sNode.lastChild;
+	if (first && last && first.from == from && last.to == to && /Mark/.test(first.name) && last.name == first.name) {
+		from = first.to;
+		to = last.from;
+	}
+	return (range.from < from || range.to > to) && (from < range.from || to > range.to);
+}
 /**
 An extension that intercepts pastes when the pasted content looks
 like a URL and the selection is non-empty and selects regular
@@ -2433,10 +2448,10 @@ var pasteURLAsLink = /*@__PURE__*/ EditorView.domEventHandlers({ paste: (event, 
 		from: main.from,
 		to: main.to,
 		enter: (node) => {
-			if (node.from > main.from || nonPlainText.test(node.name)) crossesNode = true;
+			if (nonLinkContent.test(node.name) || crossesSide(node, main)) crossesNode = true;
 		},
 		leave: (node) => {
-			if (node.to < main.to) crossesNode = true;
+			if (nonLinkContent.test(node.name) || crossesSide(node, main)) crossesNode = true;
 		}
 	});
 	if (crossesNode) return false;

@@ -78,8 +78,19 @@ object SmftaAiClient {
             .firstOrNull { it.isNotEmpty() }
             .orEmpty()
 
+        val isKeylessCustomEndpoint = profile.type == ProviderType.OPENAI_COMPATIBLE && (
+            profile.baseUrl.contains("localhost", ignoreCase = true) ||
+                profile.baseUrl.contains("127.0.0.1") ||
+                profile.baseUrl.contains("10.0.2.2") ||
+                profile.baseUrl.contains(":11434") ||
+                profile.baseUrl.contains(":1234") ||
+                profile.baseUrl.contains("pollinations.ai", ignoreCase = true)
+            )
+
         val effectiveType = when {
-            firstKey.startsWith("gsk_") && profile.type != ProviderType.OPENAI_COMPATIBLE -> ProviderType.GROQ
+            profile.type == ProviderType.OPENAI_COMPATIBLE && (firstKey.isNotEmpty() || isKeylessCustomEndpoint) ->
+                ProviderType.OPENAI_COMPATIBLE
+            firstKey.startsWith("gsk_") -> ProviderType.GROQ
             firstKey.startsWith("AIza") -> ProviderType.GEMINI
             profile.type != ProviderType.SMFTA_BUILTIN && firstKey.isEmpty() -> ProviderType.SMFTA_BUILTIN
             else -> profile.type

@@ -29,7 +29,12 @@ class SmftaLocalStore(context: Context) {
                 showThinking = obj.optBoolean("showThinking", true),
                 autoSpeakReplies = obj.optBoolean("autoSpeakReplies", false),
                 customSystemPrompt = obj.optString("customSystemPrompt", ""),
-                memoryEnabled = obj.optBoolean("memoryEnabled", true)
+                memoryEnabled = obj.optBoolean("memoryEnabled", true),
+                backgroundAssistantEnabled = obj.optBoolean("backgroundAssistantEnabled", true),
+                wakeWordEnabled = obj.optBoolean("wakeWordEnabled", true),
+                smftWakeWordEnabled = obj.optBoolean("smftWakeWordEnabled", true),
+                myAgentWakeWordEnabled = obj.optBoolean("myAgentWakeWordEnabled", true),
+                voiceResponseEnabled = obj.optBoolean("voiceResponseEnabled", true)
             )
         } catch (_: Throwable) {
             SmftaSettings()
@@ -47,6 +52,11 @@ class SmftaLocalStore(context: Context) {
             put("autoSpeakReplies", settings.autoSpeakReplies)
             put("customSystemPrompt", settings.customSystemPrompt)
             put("memoryEnabled", settings.memoryEnabled)
+            put("backgroundAssistantEnabled", settings.backgroundAssistantEnabled)
+            put("wakeWordEnabled", settings.wakeWordEnabled)
+            put("smftWakeWordEnabled", settings.smftWakeWordEnabled)
+            put("myAgentWakeWordEnabled", settings.myAgentWakeWordEnabled)
+            put("voiceResponseEnabled", settings.voiceResponseEnabled)
         }
         prefs.edit().putString(KEY_SETTINGS, obj.toString()).apply()
     }

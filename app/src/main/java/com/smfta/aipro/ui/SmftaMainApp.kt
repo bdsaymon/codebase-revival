@@ -226,7 +226,12 @@ fun SmftaMainApp(
                                 onSelectReplyLang = viewModel::setReplyLang,
                                 onToggleShowThinking = viewModel::setShowThinking,
                                 onToggleAutoSpeak = viewModel::setAutoSpeakReplies,
-                                onSaveCustomPrompt = viewModel::setCustomSystemPrompt
+                                onSaveCustomPrompt = viewModel::setCustomSystemPrompt,
+                                onToggleBackgroundAssistant = viewModel::setBackgroundAssistantEnabled,
+                                onToggleWakeWord = viewModel::setWakeWordEnabled,
+                                onToggleSmftWakeWord = viewModel::setSmftWakeWordEnabled,
+                                onToggleMyAgentWakeWord = viewModel::setMyAgentWakeWordEnabled,
+                                onToggleVoiceResponse = viewModel::setVoiceResponseEnabled
                             )
                         }
                     }
