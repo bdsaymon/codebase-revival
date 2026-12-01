@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">SMFTA AI Pro</string>
+    <string name="app_subtitle">Multi-Engine AI Workspace &amp; Code Studio</string>
+    <string name="bridge_status_ready">SMFTAApkBridge Active • Standalone APK Runtime</string>
+    <string name="action_reload_workspace">Reload Workspace</string>
+    <string name="action_native_diagnostics">Native Bridge &amp; Diagnostics</string>
+    <string name="action_stop_tts">Stop Native Speech</string>
+    <string name="action_test_tts">Test Bengali/English TTS</string>
+    <string name="action_close">Close</string>
+    <string name="tts_sample_text">SMFTA AI Pro অ্যান্ড্রয়েড নেটিভ ইঞ্জিন সচল আছে।</string>
+    <string name="mic_permission_granted">Microphone permission granted for voice input.</string>
+    <string name="mic_permission_denied">Microphone permission denied. Voice input requires microphone access.</string>
+</resources>
