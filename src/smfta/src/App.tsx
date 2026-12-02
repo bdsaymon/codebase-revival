@@ -57,6 +57,7 @@ import {
   Swords,
   BarChart3,
   Plug,
+  Clapperboard,
 } from 'lucide-react';
 
 const StaggeredMenuIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
@@ -67,20 +68,16 @@ const StaggeredMenuIcon: React.FC<{ className?: string }> = ({ className = 'w-5 
   </svg>
 );
 
-const SunburstMarkIcon: React.FC<{ className?: string }> = ({ className = 'w-11 h-11' }) => (
-  <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" className={className} aria-hidden="true">
-    <line x1="24" y1="5" x2="24" y2="15" />
-    <line x1="24" y1="33" x2="24" y2="43" />
-    <line x1="5" y1="24" x2="15" y2="24" />
-    <line x1="33" y1="24" x2="43" y2="24" />
-    <line x1="10.6" y1="10.6" x2="17.6" y2="17.6" />
-    <line x1="30.4" y1="30.4" x2="37.4" y2="37.4" />
-    <line x1="37.4" y1="10.6" x2="30.4" y2="17.6" />
-    <line x1="17.6" y1="30.4" x2="10.6" y2="37.4" />
-    <line x1="16.7" y1="6.4" x2="20.6" y2="15.7" />
-    <line x1="27.4" y1="32.3" x2="31.3" y2="41.6" />
-    <line x1="6.4" y1="31.3" x2="15.7" y2="27.4" />
-    <line x1="32.3" y1="20.6" x2="41.6" y2="16.7" />
+const SunburstMarkIcon: React.FC<{ className?: string }> = ({ className = 'w-9 h-9' }) => (
+  <svg viewBox="0 0 36 36" fill="none" className={className} aria-hidden="true">
+    <rect width="36" height="36" rx="10" fill="var(--primary, #d97757)" />
+    <path
+      d="M20.2 8.5L11.5 20.1H17.6L15.8 27.5L24.5 15.9H18.4L20.2 8.5Z"
+      fill="#ffffff"
+      stroke="#ffffff"
+      strokeWidth="1.1"
+      strokeLinejoin="round"
+    />
   </svg>
 );
 import {
@@ -1176,6 +1173,8 @@ export default function App() {
         externalKeys: prof.externalKeys,
         externalModel: nextModel,
         externalBaseUrl: prof.externalBaseUrl,
+        customHeaders: prof.customHeaders || '',
+        customParams: prof.customParams || '',
         activeProfileId: prof.id,
         displayName: prof.name,
       })
@@ -6440,18 +6439,18 @@ export default function App() {
 
   return (
     <div className="app-shell flex h-[100dvh] w-full overflow-hidden bg-[var(--bg)] text-[var(--text)]">
-      {/* Slide-over Navigation Drawer (opened from top-left staggered menu icon) */}
+      {/* Slide-over Navigation Drawer (13-drawer.png) */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-50 flex bg-black/50 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex bg-black/55 backdrop-blur-[1px]"
           onClick={() => setSidebarOpen(false)}
         >
           <aside
-            className="w-[290px] max-w-[84vw] h-full bg-[var(--sidebar)] border-r border-[var(--border)] flex flex-col p-3.5 gap-3 shadow-2xl"
+            className="w-[290px] max-w-[84vw] h-full bg-[var(--sidebar)] border-r border-[var(--border)] flex flex-col p-3.5 gap-3.5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="ref-serif text-[18px] font-medium text-[var(--ink)]">
+            <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
+              <span className="ref-serif text-[19px] font-medium text-[var(--ink)]">
                 SMFTA AI
               </span>
               <button
@@ -6470,25 +6469,14 @@ export default function App() {
                 handleNewChat();
                 setSidebarOpen(false);
               }}
-              className="w-full h-10 px-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[13.5px] font-medium text-[var(--ink)] flex items-center gap-2.5 hover:bg-[var(--surface-2)] cursor-pointer"
+              className="w-full h-11 px-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-[14px] font-medium text-[var(--ink)] flex items-center gap-2.5 hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
             >
               <MessageSquarePlus className="w-4 h-4 text-[var(--primary)]" />
               <span>New chat</span>
             </button>
 
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[var(--ink-dim)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search chats..."
-                className="w-full h-9 pl-8 pr-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--ink)] placeholder:text-[var(--ink-dim)] outline-none focus:border-[var(--primary)]"
-              />
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-0.5">
-              <div className="px-2 py-1 text-[11px] font-medium text-[var(--ink-dim)]">
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
+              <div className="px-2 py-1 text-[11.5px] font-medium text-[var(--ink-dim)]">
                 Recent
               </div>
               {filteredChats.length === 0 ? (
@@ -6501,7 +6489,7 @@ export default function App() {
                   return (
                     <div
                       key={c.id}
-                      className={`group flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl text-[13px] cursor-pointer transition-colors ${
+                      className={`group flex items-center justify-between gap-1.5 px-3.5 py-2.5 rounded-2xl text-[13.5px] cursor-pointer transition-colors ${
                         isCurrent
                           ? 'bg-[var(--surface-2)] text-[var(--ink)] font-medium'
                           : 'text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]'
@@ -6511,24 +6499,24 @@ export default function App() {
                         setSidebarOpen(false);
                       }}
                     >
-                      <span className="truncate flex-1">{c.title || 'New chat'}</span>
-                      <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100">
+                      <span className="truncate flex-1">{c.title || 'New Chat'}</span>
+                      <div className="flex items-center gap-0.5">
                         <button
                           type="button"
                           onClick={(e) => handleTogglePin(e, c.id)}
                           className="p-1 rounded-md hover:bg-[var(--surface-3)] text-[var(--ink-dim)]"
                           title={c.pinned ? 'Unpin' : 'Pin'}
                         >
-                          <Pin className={`w-3 h-3 ${c.pinned ? 'text-[var(--primary)]' : ''}`} />
+                          <Pin className={`w-3.5 h-3.5 ${c.pinned ? 'text-[var(--primary)]' : ''}`} />
                         </button>
                         {chats.length > 1 && (
                           <button
                             type="button"
                             onClick={(e) => handleDeleteChat(e, c.id)}
-                            className="p-1 rounded-md hover:bg-[var(--surface-3)] text-[var(--ink-dim)] hover:text-rose-400"
+                            className="p-1 rounded-md hover:bg-[var(--surface-3)] text-[var(--ink-dim)] hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity"
                             title="Delete chat"
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
                       </div>
@@ -6538,130 +6526,7 @@ export default function App() {
               )}
             </div>
 
-            <div className="pt-2 border-t border-[var(--border)] space-y-2 shrink-0">
-              <div className="px-1 flex items-center justify-between">
-                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ink-dim)]">
-                  Studios &amp; Tools
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  data-testid="sidebar-live-voice-btn"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    openLiveVoiceSession();
-                  }}
-                  className="col-span-2 px-3 py-2 rounded-xl text-[12.5px] font-semibold bg-sky-500/12 border border-sky-400/25 text-sky-300 hover:bg-sky-500/20 flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                >
-                  <span className="flex items-center gap-2">
-                    <AudioLines className="w-4 h-4 text-sky-400" />
-                    <span>Live Voice</span>
-                  </span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200">
-                    Live
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="sidebar-image-studio-btn"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    setStudioOpen(true);
-                  }}
-                  className="px-2.5 py-2 rounded-xl text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center gap-2 cursor-pointer transition-colors border border-transparent hover:border-[var(--border)]"
-                >
-                  <ImageIcon className="w-3.5 h-3.5 text-[var(--primary)] shrink-0" />
-                  <span className="truncate">Image Studio</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="sidebar-diagram-studio-btn"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    setDiagramOpen(true);
-                  }}
-                  className="px-2.5 py-2 rounded-xl text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center gap-2 cursor-pointer transition-colors border border-transparent hover:border-[var(--border)]"
-                >
-                  <GitBranch className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="truncate">Diagrams</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="sidebar-cowriter-btn"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    openCoWriterStudio();
-                  }}
-                  className="px-2.5 py-2 rounded-xl text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center gap-2 cursor-pointer transition-colors border border-transparent hover:border-[var(--border)]"
-                >
-                  <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="truncate">Co-Writer</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="sidebar-codelab-btn"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    setCodeLabOpen(true);
-                  }}
-                  className="px-2.5 py-2 rounded-xl text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center gap-2 cursor-pointer transition-colors border border-transparent hover:border-[var(--border)]"
-                >
-                  <Code2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate">Code Lab</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="sidebar-notebook-btn"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    setNotebookOpen(true);
-                  }}
-                  className="px-2.5 py-2 rounded-xl text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center gap-2 cursor-pointer transition-colors border border-transparent hover:border-[var(--border)]"
-                >
-                  <NotebookPen className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                  <span className="truncate">Notebook</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="sidebar-battle-btn"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    setBattleOpen(true);
-                  }}
-                  className="px-2.5 py-2 rounded-xl text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center gap-2 cursor-pointer transition-colors border border-transparent hover:border-[var(--border)]"
-                >
-                  <Swords className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                  <span className="truncate">AI Battle</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="sidebar-connections-btn"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    setConnectionsOpen(true);
-                  }}
-                  className="px-2.5 py-2 rounded-xl text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center gap-2 cursor-pointer transition-colors border border-transparent hover:border-[var(--border)]"
-                >
-                  <Plug className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <span className="truncate">Connections</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="sidebar-stats-btn"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    setInfoModal('stats');
-                  }}
-                  className="px-2.5 py-2 rounded-xl text-[12px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center gap-2 cursor-pointer transition-colors border border-transparent hover:border-[var(--border)]"
-                >
-                  <BarChart3 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                  <span className="truncate">Stats</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-[var(--border)] space-y-1 shrink-0">
+            <div className="pt-2.5 border-t border-[var(--border)] space-y-1 shrink-0">
               <button
                 type="button"
                 data-testid="sidebar-simple-entry-btn"
@@ -6669,15 +6534,15 @@ export default function App() {
                   setSimpleEntryModalOpen(true);
                   setSidebarOpen(false);
                 }}
-                className="w-full px-3 py-2 rounded-xl text-[13px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center justify-between gap-2 cursor-pointer"
+                className="w-full px-3 py-2.5 rounded-xl text-[13.5px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
               >
                 <span className="flex items-center gap-2.5 min-w-0 truncate">
                   <KeyRound className="w-4 h-4 text-[var(--primary)] shrink-0" />
                   <span className="truncate">
-                    {profile?.name?.trim() || simpleEntryCreds?.name || 'নাম ও পাসওয়ার্ড'}
+                    {profile?.name?.trim() || simpleEntryCreds?.name || 'SAYMON HASAN'}
                   </span>
                 </span>
-                <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--surface-2)] border border-[var(--border)] text-[var(--ink-dim)] shrink-0">
+                <span className="text-[11px] px-2 py-0.5 rounded-md bg-[var(--surface-2)] border border-[var(--border)] text-[var(--ink-dim)] shrink-0">
                   {simpleEntryCreds ? 'Active' : 'Setup'}
                 </span>
               </button>
@@ -6689,7 +6554,7 @@ export default function App() {
                   setSettingsOpen(true);
                   setSidebarOpen(false);
                 }}
-                className="w-full px-3 py-2 rounded-xl text-[13px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center gap-2.5 cursor-pointer"
+                className="w-full px-3 py-2.5 rounded-xl text-[13.5px] text-[var(--ink-muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] flex items-center gap-2.5 cursor-pointer transition-colors"
               >
                 <Settings className="w-4 h-4" />
                 <span>Settings</span>
@@ -6722,9 +6587,9 @@ export default function App() {
         ) : (
           <>
           <main className={`v2-main flex-1 min-w-0${activeChat.msgs.length === 0 && !isWaitingFirstToken ? ' is-empty' : ''}`}>
-            {/* HEADER — Screenshot 1 & 4: Staggered Menu Left, Quiet Brand, Pill Group [New Chat | •••] Right */}
+            {/* HEADER — 01-v5-home.png & 14-three-dot-menu.png */}
             <header className="app-header">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
                   data-testid="drawer-menu-btn"
@@ -6739,8 +6604,8 @@ export default function App() {
                   data-testid="app-header-brand"
                   className="inline-flex items-center gap-2 min-w-0"
                 >
-                  <SunburstMarkIcon className="w-5 h-5 text-[var(--primary)] shrink-0" />
-                  <span className="font-editorial-serif text-[17px] font-semibold tracking-tight text-[var(--ink)] truncate">
+                  <SunburstMarkIcon className="w-6 h-6 shrink-0" />
+                  <span className="font-editorial-serif text-[17.5px] font-bold tracking-tight text-[var(--ink)] truncate">
                     SMFTA AI Pro
                   </span>
                 </div>
@@ -6785,97 +6650,42 @@ export default function App() {
               </div>
 
               <div className="relative flex items-center gap-1.5">
-                <div className="ref-pill-group">
-                  {(latestChatArtifact || activeArtifact) && (
-                    <button
-                      type="button"
-                      data-testid="header-live-preview-toggle"
-                      onClick={() => {
-                        if (activeArtifact) {
-                          setActiveArtifact(null);
-                        } else if (latestChatArtifact) {
-                          setActiveArtifact(latestChatArtifact);
-                        }
-                      }}
-                      className={`ref-pill-icon-btn ${
-                        activeArtifact ? 'text-[var(--primary)]' : ''
-                      }`}
-                      aria-label="Toggle side-by-side live preview"
-                      title={
-                        activeArtifact
-                          ? 'পাশাপাশি লাইভ প্রিভিউ বন্ধ করুন'
-                          : 'পাশাপাশি লাইভ প্রিভিউ খুলুন (Live Preview)'
-                      }
-                    >
-                      <Eye className="w-[16px] h-[16px]" />
-                    </button>
-                  )}
+                {(latestChatArtifact || activeArtifact) && (
                   <button
                     type="button"
-                    data-testid="header-simple-entry-btn"
-                    onClick={() => setSimpleEntryModalOpen(true)}
-                    className="ref-pill-icon-btn"
-                    aria-label="নাম ও পাসওয়ার্ড প্রোফাইল"
-                    title={
-                      profile?.name?.trim()
-                        ? `প্রোফাইল: ${profile.name.trim()} (নাম ও পাসওয়ার্ড)`
-                        : 'নাম ও পাসওয়ার্ড দিয়ে প্রবেশ করুন'
-                    }
-                  >
-                    <User className="w-[16px] h-[16px]" />
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="incognito-chat-toggle"
+                    data-testid="header-live-preview-toggle"
                     onClick={() => {
-                      const nextIncog = !activeChat.incognito;
-                      setChats((prev) =>
-                        prev.map((c) =>
-                          c.id === activeChat.id
-                            ? { ...c, incognito: nextIncog }
-                            : c
-                        )
-                      );
-                      showToast(
-                        nextIncog
-                          ? '🕶️ Incognito চ্যাট চালু — মেমোরি ও হিস্ট্রি সেভ হবে না'
-                          : 'Incognito চ্যাট বন্ধ করা হয়েছে'
-                      );
+                      if (activeArtifact) {
+                        setActiveArtifact(null);
+                      } else if (latestChatArtifact) {
+                        setActiveArtifact(latestChatArtifact);
+                      }
                     }}
-                    className={`ref-pill-icon-btn ${
-                      activeChat.incognito ? 'text-amber-400' : ''
+                    className={`ref-circle-btn !rounded-full ${
+                      activeArtifact ? 'text-[var(--primary)]' : ''
                     }`}
-                    aria-label="Incognito chat toggle"
-                    aria-pressed={Boolean(activeChat.incognito)}
+                    aria-label="Toggle side-by-side live preview"
                     title={
-                      activeChat.incognito
-                        ? 'Incognito চ্যাট বন্ধ করুন'
-                        : 'Incognito চ্যাট (মেমোরি ও হিস্ট্রি ছাড়া চ্যাট)'
+                      activeArtifact
+                        ? 'পাশাপাশি লাইভ প্রিভিউ বন্ধ করুন'
+                        : 'পাশাপাশি লাইভ প্রিভিউ খুলুন (Live Preview)'
                     }
                   >
-                    <EyeOff className="w-[16px] h-[16px]" />
+                    <Eye className="w-4 h-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleNewChat}
-                    className="ref-pill-icon-btn"
-                    aria-label="New chat"
-                    title="New chat"
-                  >
-                    <MessageSquarePlus className="w-[17px] h-[17px]" />
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="header-menu-btn"
-                    onClick={() => setHeaderMenuOpen((v) => !v)}
-                    className="ref-pill-icon-btn"
-                    aria-label="Options & Settings"
-                    aria-expanded={headerMenuOpen}
-                    title="Options & Settings"
-                  >
-                    <MoreHorizontal className="w-[17px] h-[17px]" />
-                  </button>
-                </div>
+                )}
+
+                <button
+                  type="button"
+                  data-testid="header-menu-btn"
+                  onClick={() => setHeaderMenuOpen((v) => !v)}
+                  className="ref-circle-btn !rounded-full"
+                  aria-label="Options & Settings"
+                  aria-expanded={headerMenuOpen}
+                  title="Options & Settings"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
 
                 {headerMenuOpen && (
                   <>
@@ -6885,7 +6695,7 @@ export default function App() {
                     />
                     <div
                       data-testid="header-menu-popover"
-                      className="absolute right-0 top-full mt-2 w-52 bg-[var(--surface)] border border-[var(--border)] rounded-2xl shadow-2xl p-1.5 z-40 space-y-0.5 text-xs"
+                      className="absolute right-0 top-full mt-2 w-60 bg-[var(--surface)] border border-[var(--border)] rounded-2xl shadow-2xl p-2 z-40 space-y-1 text-[13.5px]"
                     >
                       <button
                         type="button"
@@ -6894,13 +6704,11 @@ export default function App() {
                           setSimpleEntryModalOpen(true);
                           setHeaderMenuOpen(false);
                         }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
+                        className="w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
                       >
-                        <KeyRound className="w-3.5 h-3.5 text-[var(--primary)]" />
+                        <KeyRound className="w-4 h-4 text-[var(--primary)] shrink-0" />
                         <span className="truncate">
-                          {profile?.name?.trim()
-                            ? `${profile.name.trim()} (নাম ও পাসওয়ার্ড)`
-                            : 'নাম ও পাসওয়ার্ড সেটআপ'}
+                          {`${profile?.name?.trim() || simpleEntryCreds?.name || 'SAYMON HASAN'} (নাম ও পাসওয়ার্ড)`}
                         </span>
                       </button>
 
@@ -6911,93 +6719,39 @@ export default function App() {
                           handleNewChat();
                           setHeaderMenuOpen(false);
                         }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
+                        className="w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
                       >
-                        <Plus className="w-3.5 h-3.5 text-[var(--primary)]" />
+                        <Plus className="w-4 h-4 text-[var(--primary)] shrink-0" />
                         <span>New Chat</span>
                       </button>
 
-                      <div className="my-1 border-t border-[var(--border)]" />
-
                       <button
                         type="button"
-                        data-testid="header-menu-live-voice"
+                        data-testid="header-menu-whats-new"
                         onClick={() => {
                           setHeaderMenuOpen(false);
-                          openLiveVoiceSession();
+                          setInfoModal('whatsnew');
                         }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2 text-sky-300 hover:bg-sky-500/15 cursor-pointer transition-colors font-semibold"
+                        className="w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
                       >
-                        <AudioLines className="w-3.5 h-3.5 text-sky-400" />
-                        <span>Live Voice</span>
+                        <Sparkles className="w-4 h-4 text-[var(--primary)] shrink-0" />
+                        <span>What&apos;s New</span>
                       </button>
 
                       <button
                         type="button"
-                        data-testid="header-menu-image-studio"
+                        data-testid="header-menu-video-studio"
                         onClick={() => {
                           setHeaderMenuOpen(false);
                           setStudioOpen(true);
                         }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
+                        className="w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
                       >
-                        <ImageIcon className="w-3.5 h-3.5 text-[var(--primary)]" />
-                        <span>Image Studio</span>
+                        <Clapperboard className="w-4 h-4 text-[var(--primary)] shrink-0" />
+                        <span>Video Studio</span>
                       </button>
 
-                      <button
-                        type="button"
-                        data-testid="header-menu-diagram-studio"
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          setDiagramOpen(true);
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
-                      >
-                        <GitBranch className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Diagram Studio</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid="header-menu-cowriter"
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          openCoWriterStudio();
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
-                      >
-                        <FileText className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Co-Writer</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid="header-menu-notebook"
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          setNotebookOpen(true);
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
-                      >
-                        <NotebookPen className="w-3.5 h-3.5 text-violet-400" />
-                        <span>Notebook</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid="header-menu-connections"
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          setConnectionsOpen(true);
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
-                      >
-                        <Plug className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>Connections</span>
-                      </button>
-
-                      <div className="my-1 border-t border-[var(--border)]" />
+                      <div className="my-1.5 border-t border-[var(--border)]" />
 
                       <button
                         type="button"
@@ -7018,9 +6772,9 @@ export default function App() {
                               : 'Incognito চ্যাট বন্ধ করা হয়েছে'
                           );
                         }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
+                        className="w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
                       >
-                        <EyeOff className="w-3.5 h-3.5 text-amber-400" />
+                        <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
                         <span>
                           {activeChat.incognito
                             ? 'Incognito বন্ধ করুন'
@@ -7036,9 +6790,9 @@ export default function App() {
                           setSettingsOpen(true);
                           setHeaderMenuOpen(false);
                         }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
+                        className="w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors font-medium"
                       >
-                        <Settings className="w-3.5 h-3.5 text-[var(--primary)]" />
+                        <Settings className="w-4 h-4 text-[var(--primary)] shrink-0" />
                         <span>Settings</span>
                       </button>
                     </div>
@@ -8044,7 +7798,7 @@ export default function App() {
                       />
                       </div>
 
-                      {/* Unified Composer Toolbar */}
+                      {/* Unified Composer Toolbar (01-v5-home.png) */}
                       <div className="composer-bar">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <button
@@ -8060,7 +7814,7 @@ export default function App() {
                             type="button"
                             data-testid="model-selector-btn"
                             onClick={() => {
-                              setMoreModelsOpen(false);
+                              setMoreModelsOpen(true);
                               setBottomModelMenuOpen((v) => !v);
                             }}
                             className="composer-model"
@@ -8068,34 +7822,6 @@ export default function App() {
                           >
                             <span className="truncate">{activeModelLabel}</span>
                             <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!isToolEnabled('web_search', settings.enabledTools)) {
-                                showToast('Web search tool is disabled in Settings → Tools.');
-                                return;
-                              }
-                              setWebSearch((w) => {
-                                showToast(!w ? 'Web search on' : 'Web search off');
-                                return !w;
-                              });
-                            }}
-                            className={`composer-icon composer-icon-web ${
-                              webSearch && isToolEnabled('web_search', settings.enabledTools)
-                                ? 'is-on'
-                                : ''
-                            }`}
-                            title={
-                              !isToolEnabled('web_search', settings.enabledTools)
-                                ? 'Web Search disabled in Settings → Tools'
-                                : webSearch
-                                  ? 'Web Search active'
-                                  : 'Enable Web Search'
-                            }
-                          >
-                            <Globe className="w-4 h-4" />
                           </button>
                         </div>
 
@@ -8115,7 +7841,7 @@ export default function App() {
                             type="button"
                             data-testid="live-voice-launch-btn"
                             onClick={openLiveVoiceSession}
-                            className="composer-icon text-sky-400 hover:bg-sky-500/15 hover:text-sky-300"
+                            className="composer-icon"
                             title="Live Voice Conversation"
                             aria-label="Live Voice Conversation"
                           >
@@ -8173,7 +7899,7 @@ export default function App() {
                   onToast={showToast}
                 />
 
-                {/* Claude-style Clean Model Selector Sheet */}
+                {/* Claude-style Clean Model Selector Sheet (12-model-selector.png) */}
                 {bottomModelMenuOpen && (
                   <div
                     className="ref-sheet-backdrop"
@@ -8193,7 +7919,7 @@ export default function App() {
                         >
                           <X className="w-5 h-5" />
                         </button>
-                        <div className="ref-sheet-title font-editorial-serif">Select Model</div>
+                        <div className="ref-sheet-title font-editorial-serif text-[17px] font-bold">Select Model</div>
                       </div>
 
                       {/* Clean Primary Model List */}
@@ -8236,9 +7962,9 @@ export default function App() {
                           className="ref-sheet-row"
                         >
                           <span className="ref-sheet-row-title">More models</span>
-                          <ChevronRight
+                          <ChevronDown
                             className={`w-4 h-4 text-[var(--ink-dim)] transition-transform ${
-                              moreModelsOpen ? 'rotate-90' : ''
+                              moreModelsOpen ? '' : '-rotate-90'
                             }`}
                           />
                         </button>

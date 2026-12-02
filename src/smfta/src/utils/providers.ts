@@ -860,6 +860,8 @@ export function computeSelectModelTransition(params: {
       provider: 'smfta_cloud',
       externalKeys: '',
       externalBaseUrl: '',
+      customHeaders: '',
+      customParams: '',
       externalModel: trimmed,
       displayName: builtinProf.name || DEFAULT_BUILTIN_PROFILE.name,
       mode: nextMode,

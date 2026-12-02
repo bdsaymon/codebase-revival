@@ -149,11 +149,16 @@ body {
   font-feature-settings: "kern" 1, "liga" 1;
 }
 
-.font-tech-display,
-.font-editorial-serif {
+.font-tech-display {
   font-family: 'Geist', 'Inter', sans-serif;
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+
+.font-editorial-serif,
+.ref-serif {
+  font-family: var(--font-serif, 'Source Serif 4', Georgia, serif);
+  letter-spacing: -0.015em;
 }
 
 .font-tech-mono,

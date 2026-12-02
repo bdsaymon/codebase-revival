@@ -3,6 +3,7 @@ import {
   Brain,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Cpu,
   FileText,
   FolderKanban,
@@ -175,6 +176,11 @@ const SETTINGS_CATEGORIES: CategoryDescriptor[] = [
     icon: Plug,
   },
   {
+    id: 'tools',
+    label: 'Scheduled Tasks',
+    icon: Clock,
+  },
+  {
     id: 'data',
     label: 'Data',
     icon: Shield,
@@ -197,6 +203,7 @@ function normalizeTab(t?: SettingsTabId): SectionId {
     case 'projects':
       return 'projects';
     case 'tools':
+      return 'tools';
     case 'performance':
     case 'models':
     case 'ai':
@@ -840,8 +847,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           data = await resp.json().catch(() => null);
         }
       }
-      if (!data) {
-        data = await testProviderClientSide({
+      const isDefinitiveAuthOrQuotaFailure = (
+        res: { ok?: boolean; errorCode?: string; httpStatus?: number } | null
+      ) =>
+        Boolean(
+          res &&
+            res.ok === false &&
+            (res.httpStatus === 401 ||
+              res.httpStatus === 402 ||
+              res.httpStatus === 403 ||
+              res.errorCode === 'AUTH_INVALID' ||
+              res.errorCode === 'QUOTA_EXHAUSTED' ||
+              res.errorCode === 'KEY_DECRYPT_FAILED' ||
+              res.errorCode === 'INVALID_JSON_SPEC')
+        );
+      if (!data || (!data.ok && !isDefinitiveAuthOrQuotaFailure(data))) {
+        const clientResult = await testProviderClientSide({
           provider: prof.provider,
           externalKeys: prof.externalKeys,
           externalModel: prof.externalModel,
@@ -849,6 +870,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           customHeaders: prof.customHeaders,
           customParams: prof.customParams,
         });
+        if (!data || clientResult.ok) {
+          data = clientResult;
+        }
       }
       const elapsedMs = Date.now() - startMs;
       const ok = Boolean(data?.ok);
@@ -1134,7 +1158,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           }
         }
       }
-      if (!testData) {
+      const isDefinitiveNewAuthOrQuotaFailure = (
+        res: { ok?: boolean; errorCode?: string; httpStatus?: number } | null
+      ) =>
+        Boolean(
+          res &&
+            res.ok === false &&
+            (res.httpStatus === 401 ||
+              res.httpStatus === 402 ||
+              res.httpStatus === 403 ||
+              res.errorCode === 'AUTH_INVALID' ||
+              res.errorCode === 'QUOTA_EXHAUSTED' ||
+              res.errorCode === 'KEY_DECRYPT_FAILED' ||
+              res.errorCode === 'INVALID_JSON_SPEC')
+        );
+      if (!testData || (!testData.ok && !isDefinitiveNewAuthOrQuotaFailure(testData))) {
         const [clientTest, clientModels] = await Promise.all([
           testProviderClientSide({
             provider: newProviderId,
@@ -1152,8 +1190,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             customParams: newCustomParams,
           }),
         ]);
-        testData = clientTest;
-        if (fetchedModels.length === 0) fetchedModels = clientModels;
+        if (!testData || clientTest.ok) {
+          testData = clientTest;
+        }
+        if (fetchedModels.length === 0 && clientModels.length > 0) {
+          fetchedModels = clientModels;
+        }
       }
       const elapsedMs = Date.now() - startMs;
       if (!testData?.ok) {
@@ -1417,11 +1459,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               const hasCustomEndpoint = Boolean(
                 newBaseUrl.trim() || extractCustomEndpointFromParams(newCustomParams)
               );
+              const isStillOnInitialMercuryDefaults =
+                newProviderId === 'mercury' &&
+                (!newBaseUrl.trim() ||
+                  newBaseUrl.trim() === DEFAULT_PROVIDER_BASE_URLS.mercury) &&
+                (!newModel.trim() || newModel.trim() === 'mercury-3');
               if (
                 detected &&
                 detected !== newProviderId &&
                 !(newProviderId === 'custom' && hasCustomEndpoint) &&
-                (newProviderId === 'xrahat' ||
+                (isStillOnInitialMercuryDefaults ||
+                  newProviderId === 'xrahat' ||
                   newProviderId === 'smfta_cloud' ||
                   newProviderId === 'custom' ||
                   detected === 'groq' ||
@@ -1503,43 +1551,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const renderNavContent = (isMobileList: boolean) => {
+  const renderNavContent = () => {
     return (
-      <div className={isMobileList ? 'ref-settings-group' : 'space-y-1'}>
+      <div className="ref-settings-group" data-testid="settings-categories-card">
         {filteredCategories.map((cat) => {
           const Icon = cat.icon;
-          const isActive = tab === cat.id;
-          if (isMobileList) {
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                data-testid={`settings-mobile-tab-${cat.id}`}
-                onClick={() => openSection(cat.id)}
-                className="ref-settings-row"
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className="ref-settings-row-icon">
-                    <Icon className="w-4 h-4" />
-                  </span>
-                  <span className="text-[14.5px] font-medium text-[var(--ink)] truncate">
-                    {cat.label}
-                  </span>
-                </span>
-                <ChevronRight className="w-4 h-4 text-[var(--ink-dim)] shrink-0" />
-              </button>
-            );
-          }
           return (
             <button
               key={cat.id}
               type="button"
-              data-testid={`settings-tab-${cat.id}`}
+              data-testid={`settings-mobile-tab-${cat.id}`}
               onClick={() => openSection(cat.id)}
-              className={`fs-settings-nav-item ${isActive ? 'is-active' : ''}`}
+              className="ref-settings-row"
             >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate flex-1 text-left">{cat.label}</span>
+              <span className="flex items-center gap-3.5 min-w-0">
+                <span className="ref-settings-row-icon">
+                  <Icon className="w-[18px] h-[18px]" />
+                </span>
+                <span className="text-[15px] font-medium text-[var(--ink)] truncate">
+                  {cat.label}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-[var(--ink-dim)] shrink-0" />
             </button>
           );
         })}
@@ -1553,15 +1586,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       data-testid="settings-workspace-shell"
       onClick={(e) => e.stopPropagation()}
     >
-      {/* Top Workspace Header */}
+      {/* Top Workspace Header (04-v3-settings.png) */}
       <header className="fs-settings-header">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           {mobileDetailOpen ? (
             <button
               type="button"
               data-testid="settings-mobile-back"
               onClick={() => setMobileDetailOpen(false)}
-              className="fs-settings-back-btn md:hidden"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] text-xs font-semibold hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
               aria-label="Back to Settings"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -1569,7 +1602,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
           ) : null}
 
-          <h1 className="font-editorial-serif text-[18px] sm:text-[19px] font-semibold text-[var(--ink)] truncate">
+          <h1 className="font-editorial-serif text-[20px] font-bold text-[var(--ink)] truncate">
             {mobileDetailOpen ? currentMeta.label : 'Settings'}
           </h1>
         </div>
@@ -1578,7 +1611,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           type="button"
           onClick={onClose}
           data-testid="settings-close-btn"
-          className="w-8 h-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] inline-flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--primary-border)] cursor-pointer transition-colors"
+          className="w-10 h-10 rounded-[13px] border border-[var(--border)] bg-[var(--surface)] inline-flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
           aria-label="Close settings"
           title="Close (Esc)"
         >
@@ -1586,45 +1619,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </button>
       </header>
 
-      {/* Main Split Workspace */}
+      {/* Main Workspace Body — Unified 10-Category Card List or Category Detail */}
       <div className="fs-settings-body">
-        {/* Desktop Left Rail */}
-        <aside
-          aria-label="Settings categories"
-          className="fs-settings-rail hidden md:flex"
-        >
-          <div className="flex-1 overflow-y-auto px-3 py-4">
-            {renderNavContent(false)}
-          </div>
-          <div className="px-3.5 py-2.5 border-t border-[var(--border)] flex items-center justify-between text-[11px] text-[var(--ink-dim)]">
-            <span className="truncate font-medium">{activeProfile.name}</span>
-            <span className="font-mono">v{APP_VERSION}</span>
-          </div>
-        </aside>
-
-        {/* Mobile Overview List */}
-        {!mobileDetailOpen && (
-          <div className="flex-1 overflow-y-auto px-4 py-4 md:hidden">
-            {renderNavContent(true)}
-          </div>
-        )}
-
-        {/* Section Content Panel */}
-        <main
-          className={`fs-settings-main ${
-            mobileDetailOpen ? 'flex' : 'hidden md:flex'
-          }`}
-        >
-          <div className="fs-settings-content">
-            <div className="hidden md:flex items-center justify-between mb-4 pb-2.5 border-b border-[var(--border)]">
-              <h2 className="font-editorial-serif text-[20px] font-semibold text-[var(--ink)]">
-                {currentMeta.label}
-              </h2>
+        {!mobileDetailOpen ? (
+          <div className="flex-1 overflow-y-auto px-4 py-5">
+            <div className="max-w-[640px] mx-auto w-full">
+              {renderNavContent()}
             </div>
-
-            {renderActiveSection()}
           </div>
-        </main>
+        ) : (
+          <main className="fs-settings-main flex">
+            <div className="fs-settings-content">
+              {renderActiveSection()}
+            </div>
+          </main>
+        )}
       </div>
     </div>
   );
