@@ -58,6 +58,26 @@ class SmftaApkBridge(
     override fun onInit(status: Int) {
         ttsReady = (status == TextToSpeech.SUCCESS)
         if (ttsReady) {
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    SmftaBackgroundAssistantService.webTtsCallback?.invoke(
+                        JSONObject().put("type", "start").put("utteranceId", utteranceId.orEmpty()).toString()
+                    )
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    SmftaBackgroundAssistantService.webTtsCallback?.invoke(
+                        JSONObject().put("type", "end").put("utteranceId", utteranceId.orEmpty()).toString()
+                    )
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    SmftaBackgroundAssistantService.webTtsCallback?.invoke(
+                        JSONObject().put("type", "error").put("utteranceId", utteranceId.orEmpty()).toString()
+                    )
+                }
+            })
             onBridgeEvent("Native Android TTS Ready (bn-BD / en-US)")
             val queued = pendingSpeech
             pendingSpeech = null
@@ -67,6 +87,27 @@ class SmftaApkBridge(
                 }
             }
         }
+    }
+
+    @JavascriptInterface
+    fun startWebSpeechRecognition(lang: String?, continuous: Boolean, interimResults: Boolean): Boolean {
+        val localeTag = if (lang.isNullOrBlank()) "bn-BD" else lang.trim()
+        return SmftaBackgroundAssistantService.startWebSpeechFromBridge(
+            context = context,
+            lang = localeTag,
+            continuous = continuous,
+            interimResults = interimResults
+        )
+    }
+
+    @JavascriptInterface
+    fun stopWebSpeechRecognition() {
+        SmftaBackgroundAssistantService.stopWebSpeechFromBridge(abort = false)
+    }
+
+    @JavascriptInterface
+    fun abortWebSpeechRecognition() {
+        SmftaBackgroundAssistantService.stopWebSpeechFromBridge(abort = true)
     }
 
     @JavascriptInterface
@@ -127,6 +168,9 @@ class SmftaApkBridge(
             pendingSpeech = null
             SmftaBackgroundAssistantService.stopSpeechFromBridge()
             tts?.stop()
+            SmftaBackgroundAssistantService.webTtsCallback?.invoke(
+                JSONObject().put("type", "end").put("utteranceId", "").toString()
+            )
             onBridgeEvent("Speech stopped")
         } catch (_: Throwable) {
             // Ignore

@@ -28,7 +28,7 @@ import "../_libs/firebase.mjs";
 import { n as initializeAppCheck, t as ReCaptchaV3Provider } from "../_libs/firebase__app-check.mjs";
 import { i as signInWithPopup, n as getAuth, r as onAuthStateChanged, t as GoogleAuthProvider } from "../_libs/firebase__auth.mjs";
 import { a as query, c as collection, d as getFirestore, f as initializeFirestore, i as onSnapshot, l as doc, n as getDocFromServer, o as runTransaction, p as serverTimestamp, r as getDocs, s as where, t as deleteDoc, u as enableNetwork } from "../_libs/@firebase/firestore+[...].mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/AppEntry-DVE0UQYx.js
+//#region node_modules/.nitro/vite/services/ssr/assets/AppEntry-B_oSOaul.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var DEFAULT_KNOWLEDGE_SETTINGS = {
@@ -1138,7 +1138,7 @@ var BUILTIN_CALCULATOR_WIDGET_HTML = `<!DOCTYPE html>
 </html>`;
 function detectInstantSelfUpdate(rawText) {
 	const clean = rawText.trim();
-	if (!clean) return {
+	if (!clean || clean.length > 160 || clean.includes("\n") || clean.includes("⟦FILE:")) return {
 		isSelfUpdateIntent: false,
 		payload: null
 	};
@@ -5191,7 +5191,7 @@ var ThinkingAccordion = import_react.memo(({ thinkingText, thinkingDurationSec, 
 	const [measuredSec, setMeasuredSec] = (0, import_react.useState)(thinkingDurationSec);
 	const [userToggled, setUserToggled] = (0, import_react.useState)(null);
 	const manualToggleRef = (0, import_react.useRef)(false);
-	const hasRealContent = Boolean(thinkingText.trim().length > 0 || Array.isArray(statusSteps) && statusSteps.length > 0);
+	const hasRealContent = Boolean(thinkingText.trim().length > 0 || Array.isArray(statusSteps) && statusSteps.length > 0 || isStreaming && !hasAnswerStarted);
 	const activelyThinking = hasRealContent && (isReasoningNow || isStreaming && !hasAnswerStarted);
 	(0, import_react.useEffect)(() => {
 		if (activelyThinking) {
@@ -5292,7 +5292,7 @@ var InteractiveMessageContentInner = ({ messageId, text, thinking, thinkingDurat
 	const [showRevisions, setShowRevisions] = (0, import_react.useState)(false);
 	const { thinkingText, cleanResponse, isThinkingActive } = import_react.useMemo(() => extractThinkingAndResponse(text, thinking), [text, thinking]);
 	const hasAnswerStarted = Boolean(cleanResponse.trim().length > 0);
-	const hasRealThinkingOrStatus = Boolean(thinkingText.trim().length > 0 || Array.isArray(statusSteps) && statusSteps.length > 0);
+	const hasRealThinkingOrStatus = Boolean(thinkingText.trim().length > 0 || Array.isArray(statusSteps) && statusSteps.length > 0 || isStreaming && !hasAnswerStarted);
 	const isReasoningNow = Boolean(hasRealThinkingOrStatus && (isThinkingActive || isStreaming && !hasAnswerStarted));
 	const showInlineThinkingCard = Boolean(thinkingEnabled !== false && hasRealThinkingOrStatus);
 	const preferBengali = import_react.useMemo(() => /[\u0980-\u09FF]/.test(`${userPromptPreview} ${thinkingText}`), [userPromptPreview, thinkingText]);
@@ -9121,8 +9121,9 @@ var LiveVoiceOverlay = ({ isOpen, chatId, userName, preferredLang = "auto", pref
 	const startListeningTurn = (0, import_react.useCallback)((langOverride) => {
 		const cur = stateRef.current;
 		if (!cur.isOpen || cur.isDisconnected || cur.isOffline || cur.isGenerating || cur.isTranscribingTurn || isInitialGreetingPendingRef.current) return;
+		const isNativeApk = typeof window !== "undefined" && Boolean(window.SMFTAApkBridge);
 		const stream = persistentStreamRef.current;
-		if (!stream || stream.getAudioTracks().every((t) => t.readyState !== "live")) return;
+		if (!isNativeApk && (!stream || stream.getAudioTracks().every((t) => t.readyState !== "live"))) return;
 		const ctx = ensureAudioContext();
 		if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
 		clearRollingSttTimer();
@@ -9149,7 +9150,7 @@ var LiveVoiceOverlay = ({ isOpen, chatId, userName, preferredLang = "auto", pref
 		setHasRecordedAudio(false);
 		setIsSessionListening(true);
 		stateRef.current.isSessionListening = true;
-		if (isMediaRecorderSupported()) try {
+		if (!isNativeApk && stream && isMediaRecorderSupported()) try {
 			const mimeType = pickSupportedAudioMimeType();
 			turnMimeRef.current = mimeType || "audio/webm";
 			const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
@@ -9582,6 +9583,10 @@ var LiveVoiceOverlay = ({ isOpen, chatId, userName, preferredLang = "auto", pref
 				}
 				const cachedPrefetch = prefetchedTtsMapRef.current.get(sentence);
 				if (cachedPrefetch) prefetchedTtsMapRef.current.delete(sentence);
+				if (typeof window !== "undefined" && Boolean(window.SMFTAApkBridge) && isSpeechSynthesisSupported()) {
+					await speakSentenceViaBrowser(sentence, msgId, isMaleVoice, voice, ctrl);
+					continue;
+				}
 				if (!cachedPrefetch && ctx && ctx.state !== "suspended") {
 					const streamRes = await streamGeminiPcmSpeech({
 						text: sentence,
@@ -9714,6 +9719,33 @@ var LiveVoiceOverlay = ({ isOpen, chatId, userName, preferredLang = "auto", pref
 		if (ctx && ctx.state === "suspended") try {
 			await ctx.resume();
 		} catch {}
+		const nativeBridge = typeof window !== "undefined" ? window.SMFTAApkBridge : null;
+		if (nativeBridge) {
+			try {
+				nativeBridge.requestMicrophonePermission?.();
+			} catch {}
+			setMicStreamLive(true);
+			setIsConnecting(false);
+			stateRef.current.isConnecting = false;
+			setIsDisconnected(false);
+			stateRef.current.isDisconnected = false;
+			setIsReconnecting(false);
+			if (allowGreeting && !hasGreetedRef.current) {
+				hasGreetedRef.current = true;
+				isInitialGreetingPendingRef.current = true;
+				const greeting = buildVoiceGreeting(stateRef.current.userName, stateRef.current.voiceLang);
+				setGreetingText(greeting);
+				ttsAbortRef.current = new AbortController();
+				useBrowserTtsForTurnRef.current = false;
+				pendingChunksRef.current = [greeting];
+				aiSpeakingStartedAtRef.current = 0;
+				drainSpeechPipeline("greeting");
+			} else {
+				isInitialGreetingPendingRef.current = false;
+				startListeningTurn();
+			}
+			return;
+		}
 		if (typeof navigator === "undefined" || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
 			isInitialGreetingPendingRef.current = false;
 			setIsConnecting(false);
@@ -11353,7 +11385,7 @@ async function consumeOpenAISseStream(res, onDelta) {
 	}
 	if (contentType.includes("application/json") || !res.body) {
 		const data = await res.json().catch(() => null);
-		const text = data?.choices?.[0]?.message?.content?.trim() || data?.content?.[0]?.text?.trim() || (typeof data?.reply === "string" ? data.reply.trim() : "") || (typeof data?.response === "string" ? data.response.trim() : "") || (typeof data === "string" ? data.trim() : "");
+		const text = data?.choices?.[0]?.message?.content?.trim() || data?.content?.[0]?.text?.trim() || (typeof data?.reply === "string" ? data.reply.trim() : "") || (typeof data?.response === "string" ? data.response.trim() : "") || (typeof data?.result === "string" ? data.result.trim() : "") || (typeof data?.answer === "string" ? data.answer.trim() : "") || (typeof data?.output === "string" ? data.output.trim() : "") || (typeof data?.message === "string" ? data.message.trim() : "") || (typeof data?.text === "string" ? data.text.trim() : "") || (typeof data === "string" ? data.trim() : "");
 		if (text) {
 			const clean = sanitizeProprietaryOutput(text);
 			onDelta?.(clean);
@@ -11454,33 +11486,44 @@ async function consumeGeminiSseStream(res, onDelta) {
 	return sanitizeProprietaryOutput(fullText);
 }
 async function runPublicKeylessFallback(params) {
+	const clampForKeyless = (text) => {
+		const t = text.trim();
+		if (t.length <= 18e3) return t;
+		return `${t.slice(0, 12500)}\n\n[... middle excerpt omitted for gateway payload limit ...]\n\n${t.slice(-5e3)}`;
+	};
 	const cleanMsgs = params.messages.filter((m) => (m.text || "").trim()).slice(-10).map((m) => ({
 		role: m.role === "user" ? "user" : "assistant",
-		content: m.text.trim()
+		content: clampForKeyless(m.text)
 	}));
-	const postPayload = {
-		model: "openai",
-		messages: [...params.systemPrompt.trim() ? [{
-			role: "system",
-			content: params.systemPrompt.trim().slice(0, 1200)
-		}] : [], ...cleanMsgs.length > 0 ? cleanMsgs : [{
-			role: "user",
-			content: "Hello"
-		}]],
-		stream: Boolean(params.onDelta)
-	};
-	const postRes = await fetch(POLLINATIONS_OPENAI_ENDPOINT, {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-			Accept: params.onDelta ? "text/event-stream, application/json" : "application/json"
-		},
-		body: JSON.stringify(postPayload),
-		signal: params.signal
-	}).catch(() => null);
-	if (postRes && postRes.ok) {
-		const streamedText = await consumeOpenAISseStream(postRes, params.onDelta);
-		if (streamedText.trim()) return streamedText.trim();
+	for (const candidateModel of [
+		"openai",
+		"openai-fast",
+		"mistral"
+	]) {
+		const postPayload = {
+			model: candidateModel,
+			messages: [...params.systemPrompt.trim() ? [{
+				role: "system",
+				content: params.systemPrompt.trim().slice(0, 1200)
+			}] : [], ...cleanMsgs.length > 0 ? cleanMsgs : [{
+				role: "user",
+				content: "Hello"
+			}]],
+			stream: Boolean(params.onDelta)
+		};
+		const postRes = await fetch(POLLINATIONS_OPENAI_ENDPOINT, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Accept: params.onDelta ? "text/event-stream, application/json" : "application/json"
+			},
+			body: JSON.stringify(postPayload),
+			signal: params.signal
+		}).catch(() => null);
+		if (postRes && postRes.ok) {
+			const streamedText = await consumeOpenAISseStream(postRes, params.onDelta);
+			if (streamedText.trim()) return streamedText.trim();
+		}
 	}
 	const lastPrompt = cleanMsgs.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`).join("\n") || "Hello";
 	const getUrl = `${POLLINATIONS_TEXT_ENDPOINT}${encodeURIComponent(lastPrompt.slice(0, 1500))}?model=openai`;
@@ -15698,7 +15741,7 @@ function matchWakeWordTranscript(rawTranscript, config) {
 	};
 	const greetingPrefix = "(?:(?:hello|hey|hi|okay|ok|হ্যালো|হেলো|হাই|এই|শোনো|শুনুন|ওকে)[,\\s]+)?";
 	if (config.smftWakeWordEnabled) {
-		const smftRegex = new RegExp(`^(?:.*?[,\\s])?${greetingPrefix}(?:smfta|smft|s\\.m\\.f\\.t\\.?|s\\s+m\\s+f\\s+t|smf\\s*t|sm\\s*ft|s\\s+m\\s+f|smf|এসএমএফটিএ|এসএমএফটি|এস\\s*এম\\s*এফ\\s*টি|এস\\s*এম\\s*এফ)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`, "i");
+		const smftRegex = new RegExp(`^(?:.*?[,\\s])?${greetingPrefix}(?:smfta|smft|s\\.m\\.f\\.t\\.?|s\\s+m\\s+f\\s+t|smf\\s*t|sm\\s*ft|s\\s+m\\s+f\\s+d|smfd|s\\s+m\\s+f|smf|s\\s+m\\s+t|s\\.m\\.t\\.?|smt|এসএমএফটিএ|এসএমএফটি|এস\\s*এম\\s*এফ\\s*টি|এস\\s*এম\\s*এফ\\s*ডি|এস\\s*এম\\s*এফ|এসএমটি|এস\\s*এম\\s*টি)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`, "i");
 		const m = cleaned.match(smftRegex);
 		if (m) return {
 			matched: true,
@@ -15708,7 +15751,7 @@ function matchWakeWordTranscript(rawTranscript, config) {
 		};
 	}
 	if (config.myAgentWakeWordEnabled) {
-		const myAgentRegex = new RegExp(`^(?:.*?[,\\s])?${greetingPrefix}(?:my\\s+agent|my\\s+a\\s*gent|mi\\s+agent|মাই\\s*এজেন্ট|আমার\\s*এজেন্ট|মাই\\s*এজেন|আমার\\s*এজেন)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`, "i");
+		const myAgentRegex = new RegExp(`^(?:.*?[,\\s])?${greetingPrefix}(?:my\\s+agent|my\\s+a\\s*gent|mi\\s+agent|mai\\s+agent|agent|মাই\\s*এজেন্ট|আমার\\s*এজেন্ট|মাই\\s*এজেন|আমার\\s*এজেন|এজেন্ট)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`, "i");
 		const m = cleaned.match(myAgentRegex);
 		if (m) return {
 			matched: true,
@@ -29329,8 +29372,9 @@ var MODEL_ALIASES = [
 * Returns an empty array when the text is not a self-update order.
 */
 function interpretSelfCommand(rawText) {
-	const text = (rawText || "").toLowerCase();
-	if (!text.trim()) return [];
+	const trimmedRaw = (rawText || "").trim();
+	if (!trimmedRaw || trimmedRaw.length > 160 || trimmedRaw.includes("\n") || trimmedRaw.includes("⟦FILE:")) return [];
+	const text = trimmedRaw.toLowerCase();
 	const actions = [];
 	const order = looksLikeOrder(text);
 	const question = hasRe(text, QUESTION_RX);
@@ -30137,6 +30181,234 @@ function notifyUser(settings, category, title, body) {
 		return "skipped";
 	}
 }
+var activeNativeTtsEndCallback = null;
+var activeNativeTtsStartCallback = null;
+var activeNativeTtsTimer = null;
+var activeSpeechRecInstance = null;
+function clearNativeTtsTimer() {
+	if (activeNativeTtsTimer !== null && typeof window !== "undefined") {
+		window.clearTimeout(activeNativeTtsTimer);
+		activeNativeTtsTimer = null;
+	}
+}
+/**
+* Installs Web Speech API (`window.SpeechRecognition`, `window.webkitSpeechRecognition`)
+* and SpeechSynthesis (`window.speechSynthesis`, `window.SpeechSynthesisUtterance`)
+* polyfills backed by Android's native `SpeechRecognizer` and `TextToSpeech`
+* whenever running inside the Android APK WebView (`window.SMFTAApkBridge`).
+*
+* Also coordinates microphone ownership so tapping Voice Typing (`toggleMic`) or
+* opening Direct Live Voice (`LiveVoiceOverlay`) automatically pauses the background
+* wake-word loop and streams real-time Android speech transcripts to the Web UI.
+*/
+function initAndroidNativeBridge() {
+	if (typeof window === "undefined" || !window.SMFTAApkBridge) return;
+	const win = window;
+	win.__onSmftaNativeTtsEvent = (payloadJson) => {
+		try {
+			const data = typeof payloadJson === "string" ? JSON.parse(payloadJson) : payloadJson;
+			const type = String(data?.type || "");
+			if (type === "start") activeNativeTtsStartCallback?.();
+			else if (type === "end" || type === "error") {
+				clearNativeTtsTimer();
+				const cb = activeNativeTtsEndCallback;
+				activeNativeTtsEndCallback = null;
+				activeNativeTtsStartCallback = null;
+				cb?.();
+			}
+		} catch {}
+	};
+	win.__onSmftaNativeSpeechEvent = (payloadJson) => {
+		const inst = activeSpeechRecInstance;
+		if (!inst) return;
+		try {
+			const data = typeof payloadJson === "string" ? JSON.parse(payloadJson) : payloadJson;
+			const type = String(data?.type || "");
+			if (type === "start") inst.onstart?.(new Event("start"));
+			else if (type === "result") {
+				const transcript = String(data?.transcript || "").trim();
+				const isFinal = Boolean(data?.isFinal);
+				if (!transcript) return;
+				const eventObj = {
+					resultIndex: 0,
+					results: [{
+						0: {
+							transcript,
+							confidence: .95
+						},
+						isFinal,
+						length: 1
+					}]
+				};
+				inst.onresult?.(eventObj);
+			} else if (type === "error") {
+				const errCode = String(data?.error || "audio-capture");
+				inst.onerror?.({
+					error: errCode,
+					message: errCode
+				});
+			} else if (type === "end" || type === "abort") {
+				if (activeSpeechRecInstance === inst) activeSpeechRecInstance = null;
+				inst.onend?.(new Event("end"));
+			}
+		} catch {}
+	};
+	if (typeof window.SMFTAApkBridge.startWebSpeechRecognition === "function") {
+		class AndroidNativeSpeechRecognitionPolyfill {
+			continuous = false;
+			interimResults = true;
+			lang = "bn-BD";
+			maxAlternatives = 1;
+			onstart = null;
+			onresult = null;
+			onerror = null;
+			onend = null;
+			start() {
+				activeSpeechRecInstance = this;
+				if (!window.SMFTAApkBridge?.startWebSpeechRecognition?.(this.lang || "bn-BD", Boolean(this.continuous), Boolean(this.interimResults))) window.setTimeout(() => {
+					this.onerror?.({
+						error: "not-allowed",
+						message: "Microphone permission required"
+					});
+					this.onend?.(new Event("end"));
+				}, 50);
+			}
+			stop() {
+				window.SMFTAApkBridge?.stopWebSpeechRecognition?.();
+			}
+			abort() {
+				if (activeSpeechRecInstance === this) activeSpeechRecInstance = null;
+				window.SMFTAApkBridge?.abortWebSpeechRecognition?.();
+				window.setTimeout(() => {
+					this.onend?.(new Event("end"));
+				}, 20);
+			}
+		}
+		win.SpeechRecognition = AndroidNativeSpeechRecognitionPolyfill;
+		win.webkitSpeechRecognition = AndroidNativeSpeechRecognitionPolyfill;
+	}
+	if (!("speechSynthesis" in window) || !win.speechSynthesis) {
+		class PolyfillSpeechSynthesisUtterance {
+			text;
+			lang = "bn-BD";
+			rate = 1;
+			pitch = 1;
+			volume = 1;
+			voice = null;
+			onstart = null;
+			onend = null;
+			onerror = null;
+			constructor(text = "") {
+				this.text = text;
+			}
+		}
+		if (!win.SpeechSynthesisUtterance) win.SpeechSynthesisUtterance = PolyfillSpeechSynthesisUtterance;
+		const synthPolyfill = {
+			speaking: false,
+			pending: false,
+			paused: false,
+			onvoiceschanged: null,
+			getVoices: () => [{
+				name: "Android Native Bangla (bn-BD)",
+				lang: "bn-BD",
+				default: true,
+				localService: true,
+				voiceURI: "android-native-bn-BD"
+			}, {
+				name: "Android Native English (en-US)",
+				lang: "en-US",
+				default: false,
+				localService: true,
+				voiceURI: "android-native-en-US"
+			}],
+			speak: (utterance) => {
+				const txt = String(utterance?.text || "").trim();
+				if (!txt) {
+					utterance?.onend?.();
+					return;
+				}
+				const lang = String(utterance?.lang || "bn-BD");
+				synthPolyfill.speaking = true;
+				activeNativeTtsStartCallback = () => {
+					utterance?.onstart?.();
+				};
+				speakNative(txt, lang, () => {
+					synthPolyfill.speaking = false;
+					utterance?.onend?.();
+				});
+			},
+			cancel: () => {
+				synthPolyfill.speaking = false;
+				stopNativeSpeech();
+			},
+			pause: () => {},
+			resume: () => {},
+			addEventListener: () => {},
+			removeEventListener: () => {}
+		};
+		try {
+			Object.defineProperty(window, "speechSynthesis", {
+				value: synthPolyfill,
+				configurable: true,
+				writable: true
+			});
+		} catch {
+			win.speechSynthesis = synthPolyfill;
+		}
+	}
+}
+function speakNative(text, lang = "bn-BD", onEnd) {
+	try {
+		const clean = text.replace(/```[\s\S]*?```/g, " কোড ব্লক ").replace(/[*#_`~>]/g, "").trim();
+		if (!clean) {
+			onEnd?.();
+			return false;
+		}
+		if (window.SMFTAApkBridge?.speakText) {
+			clearNativeTtsTimer();
+			let finished = false;
+			const finishOnce = () => {
+				if (finished) return;
+				finished = true;
+				clearNativeTtsTimer();
+				if (activeNativeTtsEndCallback === finishOnce) activeNativeTtsEndCallback = null;
+				onEnd?.();
+			};
+			activeNativeTtsEndCallback = finishOnce;
+			if (window.SMFTAApkBridge.speakText(clean, lang)) {
+				const fallbackMs = Math.min(35e3, Math.max(2500, clean.length * 85 + 800));
+				activeNativeTtsTimer = window.setTimeout(finishOnce, fallbackMs);
+				return true;
+			} else activeNativeTtsEndCallback = null;
+		}
+		if ("speechSynthesis" in window) {
+			window.speechSynthesis.cancel();
+			const u = new SpeechSynthesisUtterance(clean);
+			u.lang = lang;
+			u.rate = 1;
+			if (onEnd) {
+				u.onend = () => onEnd();
+				u.onerror = () => onEnd();
+			}
+			window.speechSynthesis.speak(u);
+			return true;
+		}
+	} catch {
+		onEnd?.();
+	}
+	return false;
+}
+function stopNativeSpeech() {
+	try {
+		clearNativeTtsTimer();
+		const cb = activeNativeTtsEndCallback;
+		activeNativeTtsEndCallback = null;
+		activeNativeTtsStartCallback = null;
+		if (window.SMFTAApkBridge?.stopSpeech) window.SMFTAApkBridge.stopSpeech();
+		cb?.();
+	} catch {}
+}
+if (typeof window !== "undefined" && window.SMFTAApkBridge) initAndroidNativeBridge();
 /**
 * Application-wide Supabase Auth context.
 *
@@ -30215,6 +30487,7 @@ var SunburstMarkIcon = ({ className = "w-9 h-9" }) => /* @__PURE__ */ (0, import
 		strokeLinejoin: "round"
 	})]
 });
+initAndroidNativeBridge();
 var LS_KEYS = {
 	profile: "smfta_profile",
 	settings: "smfta_settings",
@@ -30571,10 +30844,10 @@ function App() {
 	const activeProviderId = activeProfile?.provider || settings.provider;
 	const activeHasCustomKeys = Boolean(String(activeProfile?.externalKeys || settings.externalKeys || "").trim());
 	const activeIsKeylessServer = activeIsBuiltin || activeProfile?.id === DEFAULT_BUILTIN_PROFILE.id || (activeProviderId === "gemini_custom" || activeProviderId === "gemini_openai") && !activeHasCustomKeys;
-	const activeModelName = activeProfile?.externalModel?.trim() || settings.externalModel?.trim() || (activeIsKeylessServer ? builtinTierForModel("", settings.mode).model : "");
-	const activeModelLabel = activeIsKeylessServer ? builtinTierLabel(activeModelName, settings.mode) : activeModelName || "No model selected";
+	const activeModelName = activeIsKeylessServer ? activeProfile?.externalModel?.trim() || settings.externalModel?.trim() || builtinTierForModel("", settings.mode).model : activeProfile?.externalModel?.trim() || activeProfile?.availableModels?.[0] || (settings.externalModel?.trim() && !isV2ModelId(settings.externalModel.trim()) ? settings.externalModel.trim() : "") || DEFAULT_PROVIDER_MODELS[activeProviderId] || "";
+	const activeModelLabel = activeIsKeylessServer ? builtinTierLabel(activeModelName, settings.mode) : activeModelName || activeProfile?.name || "Custom Model";
 	activeProfile && getModelsForProfile(activeProfile);
-	const activeIsV2 = isV2ModelId(activeModelName);
+	const activeIsV2 = activeIsKeylessServer && isV2ModelId(activeModelName);
 	(0, import_react.useEffect)(() => {
 		if (bottomModelMenuOpen && !activeIsV2) setMoreModelsOpen(true);
 	}, [bottomModelMenuOpen, activeIsV2]);
@@ -30953,12 +31226,21 @@ function App() {
 	(0, import_react.useEffect)(() => {
 		if (streamingMsgId !== null) return;
 		if (settings.autoSaveChat === false || settings.conversationPrivacyMode) return;
+		const deletedIds = new Set(loadDeletedChatIds());
+		const persistable = chats.filter((c) => !c.incognito && !deletedIds.has(c.id));
 		try {
-			const deletedIds = new Set(loadDeletedChatIds());
-			const persistable = chats.filter((c) => !c.incognito && !deletedIds.has(c.id));
 			localStorage.setItem(LS_KEYS.chats, JSON.stringify(persistable));
 		} catch {
-			showToast("⚠️ স্টোরেজ কোটা পূর্ণ — চ্যাট সংরক্ষণে সমস্যা হচ্ছে। অনুগ্রহ করে Backup এক্সপোর্ট করুন।", 4500);
+			try {
+				const compacted = persistable.map((c) => ({
+					...c,
+					msgs: c.msgs.map((m) => ({
+						...m,
+						text: m.text && m.text.length > 6e3 ? m.text.replace(/⟦FILE:([^\n⟦]+)⟧([\s\S]*?)⟦\/FILE⟧/g, (_full, fname, body) => `⟦FILE:${fname}⟧${String(body || "").slice(0, 3500)}⟦/FILE⟧`) : m.text
+					}))
+				}));
+				localStorage.setItem(LS_KEYS.chats, JSON.stringify(compacted));
+			} catch {}
 		}
 	}, [
 		chats,
@@ -32206,7 +32488,7 @@ function App() {
 				recognitionStarted = false;
 			}
 		}
-		const hasRecorder = isMediaRecorderSupported();
+		const hasRecorder = !isStandaloneApkEnv() && isMediaRecorderSupported();
 		if (hasRecorder || recognitionStarted) setIsListening(true);
 		else {
 			voiceListeningRef.current = false;
@@ -32293,6 +32575,14 @@ function App() {
 			content: f.content,
 			summary: f.summary || `${f.content.length} chars`
 		})) : []];
+		if (project && !files.some((f) => f.name === project.name)) {
+			const projBlock = projectPromptBlock(project, 80, 36e3, rawTxt);
+			files.push({
+				name: project.name,
+				content: projBlock,
+				summary: `${project.files.length} files`
+			});
+		}
 		if (!rawTxt && imgs.length === 0 && files.length === 0) return;
 		if (activeIsV2 && activeV2QuotaStatus?.isBlocked) {
 			showToast(activeV2QuotaStatus.blockedMessage || `Daily limit reached for ${activeV2QuotaStatus.label}.`, 5200);
@@ -32315,6 +32605,7 @@ function App() {
 			setInputText("");
 			setPendingImgs([]);
 			setPendingFiles([]);
+			setProject(null);
 			pasteCounterRef.current = 0;
 			if (rawTxt) {
 				sentHistoryRef.current.push(rawTxt);
@@ -32508,9 +32799,8 @@ function App() {
 	};
 	const streamAIResponse = async (chatId, historyMsgs, latestMemory, overrideProvider, appendToMsg) => {
 		const isLiveVoiceTurn = Boolean(voiceCallOpenRef.current || voiceCallOpen);
-		const isThinkingEnabledAtStart = !isLiveVoiceTurn && settings.thinkingEnabled !== false && settings.thinkingMode !== "off";
 		setIsGenerating(true);
-		setIsWaitingFirstToken(!appendToMsg && !isThinkingEnabledAtStart);
+		setIsWaitingFirstToken(!appendToMsg);
 		setGenPhase(nextGenPhase(null, { type: "start" }));
 		setGenStepDetail(null);
 		const abortCtrl = new AbortController();
@@ -32529,11 +32819,13 @@ function App() {
 		const turnId = createUniqueId("turn");
 		const aiMsgId = appendToMsg ? appendToMsg.id : createUniqueId("ai");
 		const slotKeyToCheck = historyMsgs.some((m) => m.role === "user" && Array.isArray(m.imgs) && m.imgs.length > 0) ? "visionModel" : settings.mode === "fast" ? "fastModel" : settings.mode === "power" || settings.thinkingMode === "high" ? "reasoningModel" : "defaultModel";
-		const slotOverride = !overrideProvider ? resolveModelForSlot(slotKeyToCheck, settings, savedProfiles) : null;
 		const baseProfileSnapshot = resolveActiveProfile(settings, savedProfiles);
+		const isBaseProfileBuiltin = isBuiltinProviderId(baseProfileSnapshot.provider) || baseProfileSnapshot.id === DEFAULT_BUILTIN_PROFILE.id;
+		const slotOverride = !overrideProvider && isBaseProfileBuiltin ? resolveModelForSlot(slotKeyToCheck, settings, savedProfiles) : null;
 		const profileSnapshot = slotOverride?.profile || baseProfileSnapshot;
-		const candidateExternalModel = slotOverride?.modelId || profileSnapshot.externalModel?.trim() || settings.externalModel?.trim() || "";
-		const isV2Selected = !overrideProvider && isV2ModelId(candidateExternalModel);
+		const isSnapshotBuiltin = isBuiltinProviderId(profileSnapshot.provider) || profileSnapshot.id === DEFAULT_BUILTIN_PROFILE.id;
+		const candidateExternalModel = slotOverride?.modelId || profileSnapshot.externalModel?.trim() || (isSnapshotBuiltin ? settings.externalModel?.trim() || "" : profileSnapshot.availableModels?.[0] || (settings.externalModel?.trim() && !isV2ModelId(settings.externalModel.trim()) ? settings.externalModel.trim() : "") || DEFAULT_PROVIDER_MODELS[profileSnapshot.provider] || "");
+		const isV2Selected = !overrideProvider && isSnapshotBuiltin && isV2ModelId(candidateExternalModel);
 		const activeProvider = isV2Selected ? "smfta_cloud" : overrideProvider || profileSnapshot.provider || settings.provider || "smfta_cloud";
 		const isDefaultUnlimitedProfile = isV2Selected || activeProvider === "xrahat" || activeProvider === "smfta_cloud";
 		const rawEffectiveKeys = isDefaultUnlimitedProfile ? "" : profileSnapshot.externalKeys?.trim() || settings.externalKeys?.trim() || "";
@@ -33097,6 +33389,19 @@ function App() {
 			const executeClientDirectFallback = async () => {
 				try {
 					let streamedViaCallback = false;
+					const fallbackMsgs = safeTargetMsgs.map((m, idx) => {
+						const role = m.role === "user" ? "user" : "ai";
+						if (idx === safeTargetMsgs.length - 1 && role === "user" && combinedProjectContext && !m.text.includes("⟦FILE:")) return {
+							role,
+							text: `${m.text}\n\n${combinedProjectContext}`,
+							imgs: m.imgs
+						};
+						return {
+							role,
+							text: m.text,
+							imgs: m.imgs
+						};
+					});
 					const directReply = await clientDirectCall({
 						provider: activeProvider,
 						externalKeys: effectiveExternalKeys,
@@ -33105,7 +33410,7 @@ function App() {
 						customHeaders: profileSnapshot.customHeaders || settings.customHeaders || "",
 						customParams: profileSnapshot.customParams || settings.customParams || "",
 						mode: settings.mode,
-						messages: contextSlice,
+						messages: fallbackMsgs,
 						signal: abortCtrl.signal,
 						onDelta: (deltaTxt) => {
 							if (!deltaTxt) return;
@@ -33141,16 +33446,16 @@ function App() {
 					await pipeSSE(response);
 				} catch (sseErr) {
 					if (sseErr instanceof Error && (sseErr.name === "AbortError" || sseErr.code === "AUTH_INVALID" || sseErr.code === "QUOTA_EXHAUSTED")) throw sseErr;
-					if (!accumulated.trim() && !isV2Request && !abortCtrl.signal.aborted) {
+					if (!accumulated.trim() && (!isV2Request || inStandaloneApk) && !abortCtrl.signal.aborted) {
 						usedClientFallback = true;
 						await executeClientDirectFallback();
 					} else throw sseErr;
 				}
-				if (!accumulated.trim() && !usedClientFallback && !isV2Request && !abortCtrl.signal.aborted) {
+				if (!accumulated.trim() && !usedClientFallback && (!isV2Request || inStandaloneApk) && !abortCtrl.signal.aborted) {
 					usedClientFallback = true;
 					await executeClientDirectFallback();
 				}
-			} else if (response && !response.ok) if (!isV2Request && response.status !== 401 && response.status !== 402 && response.status !== 403 && !abortCtrl.signal.aborted) {
+			} else if (response && !response.ok) if ((!isV2Request || inStandaloneApk) && response.status !== 401 && response.status !== 402 && response.status !== 403 && !abortCtrl.signal.aborted) {
 				usedClientFallback = true;
 				await executeClientDirectFallback();
 			} else {
@@ -33160,7 +33465,7 @@ function App() {
 				httpErr.code = errPayload?.errorCode || errPayload?.error?.code;
 				throw httpErr;
 			}
-			else if (isV2Request) {
+			else if (isV2Request && !inStandaloneApk) {
 				const v2Spec = getV2ModelSpec(effectiveExternalModel);
 				throw new Error(`${v2Spec.label} requires the server /api/chat/stream route, which could not be reached.`);
 			} else {
@@ -33706,8 +34011,17 @@ function App() {
 					const buf = await f.arrayBuffer();
 					const loaded = readZipProject(new Uint8Array(buf), f.name);
 					if (loaded.files.length > 0) {
-						setProject(loaded);
-						showToast(`${loaded.name} · ${loaded.files.length} files loaded${loaded.entry ? ` · entry ${loaded.entry}` : ""}`, 4200);
+						currentFileCount += 1;
+						const entryId = createUniqueId("att");
+						const zipText = projectPromptBlock(loaded, 80, 36e3);
+						setPendingFiles((prev) => [...prev, {
+							id: entryId,
+							name: loaded.name,
+							content: zipText,
+							sizeBytes: f.size,
+							summary: `${loaded.files.length} files`,
+							status: "ready"
+						}]);
 						continue;
 					}
 				}
@@ -33733,7 +34047,6 @@ function App() {
 					doc,
 					status: "ready"
 				} : item));
-				if (!hitFileLimit) showToast(`✓ ${doc.name} (${doc.summary})`, 3200);
 			} catch (err) {
 				const errMsg = err instanceof Error ? err.message : "Could not read file";
 				setPendingFiles((prev) => prev.map((item) => item.id === entryId ? {
@@ -34130,7 +34443,7 @@ function App() {
 				children: toastMsg
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "flex-1 flex flex-row min-w-0 h-full overflow-hidden",
+				className: "chat-shell-body flex-1 flex flex-row min-w-0 max-w-full h-full overflow-hidden",
 				children: currentView === "workspace" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: "flex-1 flex flex-col min-w-0 h-full",
 					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CodeWorkspacePage, {
@@ -34139,7 +34452,7 @@ function App() {
 						codeFontSize: settings.codeFontSize
 					})
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", {
-					className: `v2-main flex-1 min-w-0${activeChat.msgs.length === 0 && !isWaitingFirstToken ? " is-empty" : ""}`,
+					className: `v2-main flex-1 min-w-0 max-w-full overflow-x-hidden${activeChat.msgs.length === 0 && !isWaitingFirstToken ? " is-empty" : ""}`,
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("header", {
 							className: "app-header",
@@ -34301,7 +34614,7 @@ function App() {
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex flex-col min-w-0 h-full overflow-hidden",
+							className: "chat-transcript flex flex-col min-w-0 max-w-full h-full overflow-hidden",
 							children: [
 								inChatSearchOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "app-findbar shrink-0",
@@ -34382,9 +34695,9 @@ function App() {
 											className: "empty-title",
 											children: "What can I help with?"
 										})]
-									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 										className: "w-full max-w-[780px] mx-auto",
-										children: activeChat.msgs.map((m, msgIdx) => {
+										children: [activeChat.msgs.map((m, msgIdx) => {
 											const prevUserMsg = m.role === "ai" ? activeChat.msgs.slice(0, msgIdx).reverse().find((x) => x.role === "user") : void 0;
 											const attachedFiles = m.role === "user" ? extractAttachedFilesFromMessage(m.text) : [];
 											const cleanUserText = m.role === "user" ? m.text.replace(/⟦FILE:([^\n⟦]+)⟧[\s\S]*?⟦\/FILE⟧/g, "").trim() : m.text;
@@ -34701,7 +35014,36 @@ function App() {
 													})()]
 												})
 											}, m.id);
-										})
+										}), (isWaitingFirstToken || isGenerating && !streamingMsgId) && (() => {
+											const rawPrompt = ([...activeChat.msgs].reverse().find((x) => x.role === "user")?.text || "").replace(/⟦FILE:([^\n⟦]+)⟧[\s\S]*?⟦\/FILE⟧/g, "").trim();
+											const waitingSubject = rawPrompt ? deriveInitialThinkingTopic(rawPrompt) : "";
+											const isBn = /[\u0980-\u09FF]/.test(rawPrompt);
+											return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "msg-row is-ai",
+												"data-testid": "waiting-thinking-row",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+													"data-testid": "thinking-accordion",
+													className: "claude-thinking-row mt-0 mb-2 select-none",
+													children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														"data-testid": "thinking-accordion-headline",
+														className: "inline-flex max-w-full items-center gap-2 py-1 px-2.5 -ml-1.5 rounded-lg text-[12.5px] font-medium text-[var(--ink)]",
+														children: [
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Brain, { className: "w-3.5 h-3.5 text-[var(--primary)] animate-pulse shrink-0" }),
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																"data-testid": "thinking-accordion-label",
+																className: "shrink-0",
+																children: isBn ? "Thinking… (ভাবছি…)" : "Thinking…"
+															}),
+															settings.showThinkingTopic !== false && waitingSubject && waitingSubject !== "আপনার প্রশ্ন" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+																"data-testid": "thinking-subject-label",
+																className: "text-[12px] text-[var(--ink-dim)]/85 truncate max-w-[200px] sm:max-w-[340px]",
+																children: ["· ", waitingSubject]
+															})
+														]
+													})
+												})
+											});
+										})()]
 									})
 								}),
 								showScrollBottomBtn && activeChat.msgs.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -34715,440 +35057,448 @@ function App() {
 								})
 							]
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-							className: "composer-wrap",
-							children: [
-								activeTaskPlan && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "w-full max-w-[850px] mb-3",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TaskExecutionPanel, {
-										plan: activeTaskPlan,
-										onChangePlan: (updated) => setActiveTaskPlan(updated),
-										onDismiss: () => setActiveTaskPlan(null)
-									})
-								}),
-								decryptionAlertProfileName && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									"data-testid": "decryption-alert-banner",
-									className: "w-full max-w-[780px] mb-3 px-3.5 py-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-center gap-2 min-w-0",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-4 h-4 text-rose-400 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-											className: "truncate",
-											children: [decryptionAlertProfileName, ": এই ঠিকানায় আগের সেভ করা কী পড়া যায় না, আবার দিন।"]
-										})]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-center gap-1.5 shrink-0",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											"data-testid": "decryption-reenter-btn",
-											onClick: () => {
-												setDecryptionAlertProfileName(null);
-												setSettingsTab("providers");
-												setSettingsOpen(true);
-											},
-											className: "px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-rose-100 font-medium cursor-pointer transition-colors",
-											children: "আবার কী দিন"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => setDecryptionAlertProfileName(null),
-											className: "p-1 text-rose-300 hover:text-white cursor-pointer",
-											"aria-label": "Dismiss",
-											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-3.5 h-3.5" })
-										})]
-									})]
-								}),
-								providerLimitBanner && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									"data-testid": "chat-provider-error-banner",
-									role: "alert",
-									className: "limit-banner w-full max-w-[780px] mb-3 flex flex-col gap-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-start justify-between gap-2",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "chat-footer min-w-0 max-w-full w-full overflow-x-hidden",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+								className: "composer-wrap",
+								children: [
+									activeTaskPlan && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "w-full max-w-[850px] mb-3",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TaskExecutionPanel, {
+											plan: activeTaskPlan,
+											onChangePlan: (updated) => setActiveTaskPlan(updated),
+											onDismiss: () => setActiveTaskPlan(null)
+										})
+									}),
+									decryptionAlertProfileName && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										"data-testid": "decryption-alert-banner",
+										className: "w-full max-w-[780px] mb-3 px-3.5 py-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200",
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "flex items-start gap-2 text-xs",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "limit-banner-icon w-4 h-4 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												className: "limit-banner-title",
-												children: "এই AI এখন উত্তর দিতে পারছে না"
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-												className: "limit-banner-text",
-												children: providerLimitBanner.message
-											})] })]
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => setProviderLimitBanner(null),
-											className: "icon-btn",
-											title: "Dismiss",
-											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
-										})]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex flex-wrap items-center gap-1.5 pt-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "limit-banner-label",
-											children: "অন্যটা বেছে নিন:"
-										}), savedProfiles.filter((p) => p.id !== providerLimitBanner.profileId).map((prof) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-											type: "button",
-											onClick: () => handleSelectProfile(prof),
-											className: "hdr-btn limit-banner-chip",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Zap, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-												prof.name,
-												" (",
-												prof.externalModel || "default",
-												")"
-											] })]
-										}, prof.id))]
-									})]
-								}),
-								Object.values(connections || {}).some((c) => c && c.connected) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "w-full max-w-[850px]",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChatConnectedServicesToolbar, {
-										connections,
-										onChangeConnections: handleUpdateConnections,
-										serviceContext: activeChat.serviceContext,
-										onChangeServiceContext: handleUpdateActiveChatServiceContext,
-										onQuickPrompt: (promptText, updatedContext) => {
-											if (updatedContext) handleUpdateActiveChatServiceContext(updatedContext);
-											handleSend(promptText);
-										},
-										onOpenIntegrationsHub: () => setConnectionsOpen(true),
-										notify: showToast
-									})
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "composer",
-									onDragOver: (e) => e.preventDefault(),
-									onDrop: (e) => {
-										e.preventDefault();
-										const files = Array.from(e.dataTransfer?.files || []);
-										if (files.length > 0) handleProcessIncomingFiles(files);
-									},
-									children: [
-										(pendingImgs.length > 0 || pendingFiles.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											"data-testid": "composer-attachments-row",
-											className: "flex items-center gap-2.5 overflow-x-auto flex-nowrap sm:flex-wrap pb-2.5 mb-2 border-b border-[var(--border)] no-scrollbar",
-											children: [pendingImgs.map((im, idx) => {
-												const src = im.url || `data:${im.mime};base64,${im.data}`;
-												return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ImageAttachmentCard, {
-													src,
-													name: `Image ${idx + 1}`,
-													mime: im.mime,
-													onClick: () => setLightboxImg(src),
-													onRemove: () => setPendingImgs((prev) => prev.filter((_, i) => i !== idx)),
-													testId: "composer-image-attachment-card"
-												}, `pending-img-${idx}`);
-											}), pendingFiles.map((f, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AttachmentCard, {
-												name: f.name,
-												content: f.doc?.rawContent ?? f.content,
-												sizeBytes: f.sizeBytes ?? f.doc?.sizeBytes,
-												status: f.status || "ready",
-												errorMessage: f.errorMessage,
-												onClick: () => {
-													if ((f.status || "ready") === "ready") setPreviewAttachmentModal(buildAttachmentCardMeta({
-														name: f.name,
-														content: f.doc?.rawContent ?? f.content,
-														sizeBytes: f.sizeBytes ?? f.doc?.sizeBytes
-													}));
-												},
-												onRemove: () => setPendingFiles((prev) => prev.filter((item, i) => f.id ? item.id !== f.id : i !== idx)),
-												testId: "composer-attachment-card"
-											}, f.id || `pending-file-${idx}`))]
-										}),
-										project && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "project-chip",
-											children: [
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileArchive, { className: "w-4 h-4 shrink-0 text-[var(--primary)]" }),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "project-chip-main",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "project-chip-name",
-														children: project.name
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-														className: "project-chip-meta",
-														children: [
-															project.files.length,
-															" files",
-															project.entry ? ` · ${project.entry}` : ""
-														]
-													})]
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-													type: "button",
-													className: "project-chip-btn",
-													onClick: handleRunProject,
-													title: "Run in Live Preview",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Play, { className: "w-3 h-3" }), "Run"]
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-													type: "button",
-													className: "project-chip-btn",
-													onClick: () => downloadZipProject(project),
-													title: "Download the updated .zip",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3 h-3" }), ".zip"]
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													className: "project-chip-btn is-ghost",
-													onClick: () => setProject(null),
-													title: "Close this project",
-													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-3 h-3" })
-												})
-											]
-										}),
-										activeIsV2 && activeV2QuotaStatus && (activeV2QuotaStatus.isWarning || activeV2QuotaStatus.isBlocked) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											"data-testid": "v2-quota-alert-banner",
-											className: `mb-2 px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${activeV2QuotaStatus.isBlocked ? "bg-rose-500/10 border-rose-500/30 text-rose-300" : "bg-amber-500/10 border-amber-500/30 text-amber-300"}`,
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "flex items-center gap-2 min-w-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-4 h-4 text-rose-400 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 												className: "truncate",
-												children: activeV2QuotaStatus.blockedMessage || activeV2QuotaStatus.warningMessage
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "text-[10px] font-mono shrink-0 opacity-80",
-												children: activeV2QuotaStatus.statusText
+												children: [decryptionAlertProfileName, ": এই ঠিকানায় আগের সেভ করা কী পড়া যায় না, আবার দিন।"]
 											})]
-										}),
-										(isListening || isTranscribingVoice) && !voiceCallOpen ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceWaveformBar, {
-											isListening,
-											isTranscribing: isTranscribingVoice,
-											speechActivityAt: voiceActivityAt,
-											liveText: voiceLiveText,
-											audioStream: voiceAudioStream,
-											onCancel: cancelVoiceDictation,
-											onConfirm: () => {
-												confirmVoiceDictation();
-											}
-										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "composer-input-wrap",
-											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
-												ref: composerRef,
-												value: inputText,
-												onChange: (e) => {
-													setInputText(e.target.value);
-													const el = e.currentTarget;
-													el.style.height = "auto";
-													el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
-												},
-												onPaste: (e) => {
-													const items = e.clipboardData?.items;
-													const pastedFiles = [];
-													if (items) {
-														for (const it of items) if (it.kind === "file") {
-															const file = it.getAsFile();
-															if (file) pastedFiles.push(file);
-														}
-													}
-													if (pastedFiles.length > 0) {
-														e.preventDefault();
-														handleProcessIncomingFiles(pastedFiles);
-														return;
-													}
-													const pastedText = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text") || "";
-													const existingPastedCount = pendingFilesRef.current.filter((pf) => /^Pasted text \d+\.txt$/i.test(pf.name)).length;
-													const nextPasteIdx = Math.max(pasteCounterRef.current, existingPastedCount) + 1;
-													const decision = evaluateLongPasteToFile(pastedText, false, nextPasteIdx);
-													if (decision.convertToFile) {
-														e.preventDefault();
-														pasteCounterRef.current = nextPasteIdx;
-														const pastedFile = new File([pastedText], decision.filename, { type: "text/plain" });
-														handleProcessIncomingFiles([pastedFile]);
-													}
-												},
-												onKeyDown: (e) => {
-													if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-													if (e.key === "Enter" && (settings.sendOnEnter && !e.shiftKey || e.ctrlKey || e.metaKey)) {
-														e.preventDefault();
-														handleSend();
-													} else if (e.key === "ArrowUp" && !inputText && sentHistoryRef.current.length > 0) {
-														e.preventDefault();
-														if (histIdxRef.current < 0) histIdxRef.current = sentHistoryRef.current.length;
-														histIdxRef.current = Math.max(0, histIdxRef.current - 1);
-														setInputText(sentHistoryRef.current[histIdxRef.current] || "");
-													}
-												},
-												placeholder: `Ask ${activeIsKeylessServer ? activeModelLabel : activeDisplayName === "Msfta shop ai" ? activeModelLabel : activeDisplayName} anything…`,
-												className: "w-full bg-transparent border-none outline-none resize-none text-[15.5px] text-[var(--ink)] placeholder:text-[var(--ink-dim)] min-h-[46px] max-h-[192px] leading-relaxed px-4 pt-3.5"
-											})
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "composer-bar",
+											className: "flex items-center gap-1.5 shrink-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												"data-testid": "decryption-reenter-btn",
+												onClick: () => {
+													setDecryptionAlertProfileName(null);
+													setSettingsTab("providers");
+													setSettingsOpen(true);
+												},
+												className: "px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-rose-100 font-medium cursor-pointer transition-colors",
+												children: "আবার কী দিন"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => setDecryptionAlertProfileName(null),
+												className: "p-1 text-rose-300 hover:text-white cursor-pointer",
+												"aria-label": "Dismiss",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-3.5 h-3.5" })
+											})]
+										})]
+									}),
+									providerLimitBanner && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										"data-testid": "chat-provider-error-banner",
+										role: "alert",
+										className: "limit-banner w-full max-w-[780px] mb-3 flex flex-col gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-start justify-between gap-2",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "flex items-center gap-1.5 min-w-0",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													onClick: () => fileInputRef.current?.click(),
-													className: "composer-icon",
-													title: "Attach photo or file",
-													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-5 h-5" })
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-													type: "button",
-													"data-testid": "model-selector-btn",
+												className: "flex items-start gap-2 text-xs",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "limit-banner-icon w-4 h-4 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+													className: "limit-banner-title",
+													children: "এই AI এখন উত্তর দিতে পারছে না"
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+													className: "limit-banner-text",
+													children: providerLimitBanner.message
+												})] })]
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => setProviderLimitBanner(null),
+												className: "icon-btn",
+												title: "Dismiss",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex flex-wrap items-center gap-1.5 pt-1",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "limit-banner-label",
+												children: "অন্যটা বেছে নিন:"
+											}), savedProfiles.filter((p) => p.id !== providerLimitBanner.profileId).map((prof) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												onClick: () => handleSelectProfile(prof),
+												className: "hdr-btn limit-banner-chip",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Zap, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+													prof.name,
+													" (",
+													prof.externalModel || "default",
+													")"
+												] })]
+											}, prof.id))]
+										})]
+									}),
+									Object.values(connections || {}).some((c) => c && c.connected) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "w-full max-w-[850px]",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChatConnectedServicesToolbar, {
+											connections,
+											onChangeConnections: handleUpdateConnections,
+											serviceContext: activeChat.serviceContext,
+											onChangeServiceContext: handleUpdateActiveChatServiceContext,
+											onQuickPrompt: (promptText, updatedContext) => {
+												if (updatedContext) handleUpdateActiveChatServiceContext(updatedContext);
+												handleSend(promptText);
+											},
+											onOpenIntegrationsHub: () => setConnectionsOpen(true),
+											notify: showToast
+										})
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "composer",
+										onDragOver: (e) => e.preventDefault(),
+										onDrop: (e) => {
+											e.preventDefault();
+											const files = Array.from(e.dataTransfer?.files || []);
+											if (files.length > 0) handleProcessIncomingFiles(files);
+										},
+										children: [
+											(pendingImgs.length > 0 || pendingFiles.length > 0) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												"data-testid": "composer-attachments-row",
+												className: "flex items-center gap-2.5 overflow-x-auto flex-nowrap sm:flex-wrap pb-2.5 mb-2 border-b border-[var(--border)] no-scrollbar",
+												children: [pendingImgs.map((im, idx) => {
+													const src = im.url || `data:${im.mime};base64,${im.data}`;
+													return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ImageAttachmentCard, {
+														src,
+														name: `Image ${idx + 1}`,
+														mime: im.mime,
+														onClick: () => setLightboxImg(src),
+														onRemove: () => setPendingImgs((prev) => prev.filter((_, i) => i !== idx)),
+														testId: "composer-image-attachment-card"
+													}, `pending-img-${idx}`);
+												}), pendingFiles.map((f, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AttachmentCard, {
+													name: f.name,
+													content: f.doc?.rawContent ?? f.content,
+													sizeBytes: f.sizeBytes ?? f.doc?.sizeBytes,
+													status: f.status || "ready",
+													errorMessage: f.errorMessage,
 													onClick: () => {
-														setMoreModelsOpen(true);
-														setBottomModelMenuOpen((v) => !v);
+														if ((f.status || "ready") === "ready") setPreviewAttachmentModal(buildAttachmentCardMeta({
+															name: f.name,
+															content: f.doc?.rawContent ?? f.content,
+															sizeBytes: f.sizeBytes ?? f.doc?.sizeBytes
+														}));
 													},
-													className: "composer-model",
-													title: "Select Model",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "truncate",
-														children: activeModelLabel
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3.5 h-3.5 opacity-60 shrink-0" })]
-												})]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "flex items-center gap-1.5 shrink-0",
+													onRemove: () => setPendingFiles((prev) => prev.filter((item, i) => f.id ? item.id !== f.id : i !== idx)),
+													testId: "composer-attachment-card"
+												}, f.id || `pending-file-${idx}`))]
+											}),
+											project && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "project-chip",
 												children: [
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileArchive, { className: "w-4 h-4 shrink-0 text-[var(--primary)]" }),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "project-chip-main",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "project-chip-name",
+															children: project.name
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+															className: "project-chip-meta",
+															children: [
+																project.files.length,
+																" files",
+																project.entry ? ` · ${project.entry}` : ""
+															]
+														})]
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 														type: "button",
-														"data-testid": "voice-mic-btn",
-														onClick: toggleMic,
-														className: "composer-icon",
-														title: "Voice Input",
-														"aria-label": "Voice Input",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "w-4 h-4" })
+														className: "project-chip-btn",
+														onClick: handleRunProject,
+														title: "Run in Live Preview",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Play, { className: "w-3 h-3" }), "Run"]
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+														type: "button",
+														className: "project-chip-btn",
+														onClick: () => downloadZipProject(project),
+														title: "Download the updated .zip",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3 h-3" }), ".zip"]
 													}),
 													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 														type: "button",
-														"data-testid": "live-voice-launch-btn",
-														onClick: openLiveVoiceSession,
-														className: "composer-icon",
-														title: "Live Voice Conversation",
-														"aria-label": "Live Voice Conversation",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AudioLines, { className: "w-4 h-4" })
-													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														"data-testid": "send-btn",
-														disabled: !isGenerating && pendingFiles.some((f) => f.status === "loading"),
-														onClick: () => {
-															if (isGenerating) abortRef.current?.abort();
-															else handleSend();
-														},
-														className: `composer-send${(inputText.trim() || pendingImgs.length > 0 || pendingFiles.some((f) => (f.status || "ready") === "ready")) && !pendingFiles.some((f) => f.status === "loading") ? " is-ready" : isGenerating ? " is-ready" : ""}`,
-														title: isGenerating ? "Stop generation" : pendingFiles.some((f) => f.status === "loading") ? "Reading file…" : "Send message",
-														"aria-label": isGenerating ? "Stop generating" : "Send message",
-														children: isGenerating ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Square, { className: "w-4 h-4 fill-current" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "w-4 h-4 stroke-[2.4]" })
+														className: "project-chip-btn is-ghost",
+														onClick: () => setProject(null),
+														title: "Close this project",
+														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-3 h-3" })
 													})
 												]
-											})]
-										})] })
-									]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AttachmentPreviewModal, {
-									attachment: previewAttachmentModal,
-									onClose: () => setPreviewAttachmentModal(null),
-									onToast: showToast
-								}),
-								bottomModelMenuOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "ref-sheet-backdrop",
-									onClick: () => setBottomModelMenuOpen(false),
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										"data-testid": "model-menu-popover",
-										className: "ref-sheet space-y-3",
-										onClick: (e) => e.stopPropagation(),
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "ref-sheet-head",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													onClick: () => setBottomModelMenuOpen(false),
-													className: "ref-sheet-close",
-													"aria-label": "Close model selector",
-													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-5 h-5" })
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-													className: "ref-sheet-title font-editorial-serif text-[17px] font-bold",
-													children: "Select Model"
+											}),
+											activeIsV2 && activeV2QuotaStatus && (activeV2QuotaStatus.isWarning || activeV2QuotaStatus.isBlocked) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												"data-testid": "v2-quota-alert-banner",
+												className: `mb-2 px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${activeV2QuotaStatus.isBlocked ? "bg-rose-500/10 border-rose-500/30 text-rose-300" : "bg-amber-500/10 border-amber-500/30 text-amber-300"}`,
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "truncate",
+													children: activeV2QuotaStatus.blockedMessage || activeV2QuotaStatus.warningMessage
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "text-[10px] font-mono shrink-0 opacity-80",
+													children: activeV2QuotaStatus.statusText
 												})]
 											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												className: "ref-sheet-group",
-												"data-testid": "v2-model-options-list",
-												children: sortV2ModelsFlashFirst(V2_SPECIAL_MODELS).map((spec) => {
-													const isSelectedV2 = activeIsKeylessServer && activeModelName === spec.id;
-													return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-														type: "button",
-														"data-testid": `select-model-${spec.id}`,
-														onClick: () => {
-															handleSelectModel(spec.id);
-															setBottomModelMenuOpen(false);
-														},
-														className: `ref-sheet-row ${isSelectedV2 ? "is-selected" : ""}`,
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-															className: "flex flex-col items-start flex-1 min-w-0 text-left",
-															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																className: "ref-sheet-row-title truncate",
-																children: spec.label
-															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																className: "text-[11.5px] text-[var(--ink-dim)] truncate w-full mt-0.5",
-																children: spec.desc
-															})]
-														}), isSelectedV2 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 text-[var(--primary)] shrink-0" })]
-													}, spec.id);
+											(isListening || isTranscribingVoice) && !voiceCallOpen ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceWaveformBar, {
+												isListening,
+												isTranscribing: isTranscribingVoice,
+												speechActivityAt: voiceActivityAt,
+												liveText: voiceLiveText,
+												audioStream: voiceAudioStream,
+												onCancel: cancelVoiceDictation,
+												onConfirm: () => {
+													confirmVoiceDictation();
+												}
+											}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "composer-input-wrap",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+													ref: composerRef,
+													value: inputText,
+													onChange: (e) => {
+														setInputText(e.target.value);
+														const el = e.currentTarget;
+														el.style.height = "auto";
+														el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
+													},
+													onPaste: (e) => {
+														const items = e.clipboardData?.items;
+														const pastedFiles = [];
+														if (items) {
+															for (const it of items) if (it.kind === "file") {
+																const file = it.getAsFile();
+																if (file) pastedFiles.push(file);
+															}
+														}
+														if (pastedFiles.length > 0) {
+															e.preventDefault();
+															handleProcessIncomingFiles(pastedFiles);
+															return;
+														}
+														const pastedText = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text") || "";
+														const existingPastedCount = pendingFilesRef.current.filter((pf) => /^Pasted text \d+\.txt$/i.test(pf.name)).length;
+														const nextPasteIdx = Math.max(pasteCounterRef.current, existingPastedCount) + 1;
+														const decision = evaluateLongPasteToFile(pastedText, false, nextPasteIdx);
+														if (decision.convertToFile) {
+															e.preventDefault();
+															pasteCounterRef.current = nextPasteIdx;
+															const pastedFile = new File([pastedText], decision.filename, { type: "text/plain" });
+															handleProcessIncomingFiles([pastedFile]);
+														}
+													},
+													onKeyDown: (e) => {
+														if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+														if (e.key === "Enter" && (settings.sendOnEnter && !e.shiftKey || e.ctrlKey || e.metaKey)) {
+															e.preventDefault();
+															handleSend();
+														} else if (e.key === "ArrowUp" && !inputText && sentHistoryRef.current.length > 0) {
+															e.preventDefault();
+															if (histIdxRef.current < 0) histIdxRef.current = sentHistoryRef.current.length;
+															histIdxRef.current = Math.max(0, histIdxRef.current - 1);
+															setInputText(sentHistoryRef.current[histIdxRef.current] || "");
+														}
+													},
+													placeholder: `Ask ${activeIsKeylessServer ? activeModelLabel : activeDisplayName === "Msfta shop ai" ? activeModelLabel : activeDisplayName} anything…`,
+													className: "w-full bg-transparent border-none outline-none resize-none text-[15.5px] text-[var(--ink)] placeholder:text-[var(--ink-dim)] min-h-[46px] max-h-[192px] leading-relaxed px-4 pt-3.5"
 												})
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "ref-sheet-group",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-													type: "button",
-													onClick: () => setMoreModelsOpen((v) => !v),
-													className: "ref-sheet-row",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "ref-sheet-row-title",
-														children: "More models"
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: `w-4 h-4 text-[var(--ink-dim)] transition-transform ${moreModelsOpen ? "" : "-rotate-90"}` })]
-												}), moreModelsOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "border-t border-[var(--border)] bg-[var(--surface)]/60",
-													children: [BUILTIN_TIERS.map((tier) => {
-														const isSelectedTier = activeIsKeylessServer && !activeIsV2 && (activeModelName === tier.model || tier.model === "smfta-pro" && (activeModelName === "gemini-3-flash-preview" || activeModelName === "gemini-4-hydrogen"));
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "composer-bar",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex items-center gap-1.5 min-w-0",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: () => fileInputRef.current?.click(),
+														className: "composer-icon",
+														title: "Attach photo or file",
+														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-5 h-5" })
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+														type: "button",
+														"data-testid": "model-selector-btn",
+														onClick: () => {
+															setMoreModelsOpen(true);
+															setBottomModelMenuOpen((v) => !v);
+														},
+														className: "composer-model",
+														title: "Select Model",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "truncate",
+															children: activeModelLabel
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3.5 h-3.5 opacity-60 shrink-0" })]
+													})]
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex items-center gap-1.5 shrink-0",
+													children: [
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															"data-testid": "voice-mic-btn",
+															onClick: toggleMic,
+															className: "composer-icon",
+															title: "Voice Input",
+															"aria-label": "Voice Input",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "w-4 h-4" })
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															"data-testid": "live-voice-launch-btn",
+															onClick: openLiveVoiceSession,
+															className: "composer-icon",
+															title: "Live Voice Conversation",
+															"aria-label": "Live Voice Conversation",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AudioLines, { className: "w-4 h-4" })
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															"data-testid": "send-btn",
+															disabled: !isGenerating && pendingFiles.some((f) => f.status === "loading"),
+															onClick: () => {
+																if (isGenerating) abortRef.current?.abort();
+																else handleSend();
+															},
+															className: `composer-send${(inputText.trim() || pendingImgs.length > 0 || Boolean(project) || pendingFiles.some((f) => (f.status || "ready") === "ready")) && !pendingFiles.some((f) => f.status === "loading") ? " is-ready" : isGenerating ? " is-ready" : ""}`,
+															title: isGenerating ? "Stop generation" : pendingFiles.some((f) => f.status === "loading") ? "Reading file…" : "Send message",
+															"aria-label": isGenerating ? "Stop generating" : "Send message",
+															children: isGenerating ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Square, { className: "w-4 h-4 fill-current" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "w-4 h-4 stroke-[2.4]" })
+														})
+													]
+												})]
+											})] })
+										]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AttachmentPreviewModal, {
+										attachment: previewAttachmentModal,
+										onClose: () => setPreviewAttachmentModal(null),
+										onToast: showToast
+									}),
+									bottomModelMenuOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "ref-sheet-backdrop",
+										onClick: () => setBottomModelMenuOpen(false),
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											"data-testid": "model-menu-popover",
+											className: "ref-sheet space-y-3",
+											onClick: (e) => e.stopPropagation(),
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "ref-sheet-head",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: () => setBottomModelMenuOpen(false),
+														className: "ref-sheet-close",
+														"aria-label": "Close model selector",
+														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-5 h-5" })
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+														className: "ref-sheet-title font-editorial-serif text-[17px] font-bold",
+														children: "Select Model"
+													})]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+													className: "ref-sheet-group",
+													"data-testid": "v2-model-options-list",
+													children: sortV2ModelsFlashFirst(V2_SPECIAL_MODELS).map((spec) => {
+														const isSelectedV2 = activeIsKeylessServer && activeModelName === spec.id;
 														return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 															type: "button",
-															"data-testid": `select-model-${tier.model}`,
+															"data-testid": `select-model-${spec.id}`,
 															onClick: () => {
-																handleSelectModel(tier.model);
+																handleSelectModel(spec.id);
 																setBottomModelMenuOpen(false);
 															},
-															className: `ref-sheet-row ${isSelectedTier ? "is-selected" : ""}`,
+															className: `ref-sheet-row ${isSelectedV2 ? "is-selected" : ""}`,
 															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 																className: "flex flex-col items-start flex-1 min-w-0 text-left",
 																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 																	className: "ref-sheet-row-title truncate",
-																	children: tier.label
+																	children: spec.label
 																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 																	className: "text-[11.5px] text-[var(--ink-dim)] truncate w-full mt-0.5",
-																	children: tier.desc
+																	children: spec.desc
 																})]
-															}), isSelectedTier && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 text-[var(--primary)] shrink-0" })]
-														}, tier.model);
-													}), savedProfiles.filter((p) => {
-														const isKeylessGemini = (p.provider === "gemini_custom" || p.provider === "gemini_openai") && !String(p.externalKeys || "").trim();
-														return p.id !== DEFAULT_BUILTIN_PROFILE.id && !isBuiltinProviderId(p.provider) && !isKeylessGemini && p.enabled !== false;
-													}).map((customProf) => {
-														const vModels = getModelsForProfile(customProf);
-														if (vModels.length === 0) return null;
-														return vModels.map((mId) => {
-															const isSelectedCustom = !activeIsKeylessServer && activeProfile?.id === customProf.id && activeModelName === mId;
+															}), isSelectedV2 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 text-[var(--primary)] shrink-0" })]
+														}, spec.id);
+													})
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "ref-sheet-group",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+														type: "button",
+														onClick: () => setMoreModelsOpen((v) => !v),
+														className: "ref-sheet-row",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "ref-sheet-row-title",
+															children: "More models"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: `w-4 h-4 text-[var(--ink-dim)] transition-transform ${moreModelsOpen ? "" : "-rotate-90"}` })]
+													}), moreModelsOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "border-t border-[var(--border)] bg-[var(--surface)]/60",
+														children: [BUILTIN_TIERS.map((tier) => {
+															const isSelectedTier = activeIsKeylessServer && !activeIsV2 && (activeModelName === tier.model || tier.model === "smfta-pro" && (activeModelName === "gemini-3-flash-preview" || activeModelName === "gemini-4-hydrogen"));
 															return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 																type: "button",
+																"data-testid": `select-model-${tier.model}`,
 																onClick: () => {
-																	handleSelectProfile({
-																		...customProf,
-																		externalModel: mId
-																	});
+																	handleSelectModel(tier.model);
 																	setBottomModelMenuOpen(false);
 																},
-																className: `ref-sheet-row ${isSelectedCustom ? "is-selected" : ""}`,
-																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																	className: "ref-sheet-row-title truncate",
-																	children: mId
-																}), isSelectedCustom && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 text-[var(--primary)] shrink-0" })]
-															}, `${customProf.id}-${mId}`);
-														});
+																className: `ref-sheet-row ${isSelectedTier ? "is-selected" : ""}`,
+																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																	className: "flex flex-col items-start flex-1 min-w-0 text-left",
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: "ref-sheet-row-title truncate",
+																		children: tier.label
+																	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: "text-[11.5px] text-[var(--ink-dim)] truncate w-full mt-0.5",
+																		children: tier.desc
+																	})]
+																}), isSelectedTier && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 text-[var(--primary)] shrink-0" })]
+															}, tier.model);
+														}), savedProfiles.filter((p) => {
+															const isKeylessGemini = (p.provider === "gemini_custom" || p.provider === "gemini_openai") && !String(p.externalKeys || "").trim();
+															return p.id !== DEFAULT_BUILTIN_PROFILE.id && !isBuiltinProviderId(p.provider) && !isKeylessGemini && p.enabled !== false;
+														}).map((customProf) => {
+															const vModels = getModelsForProfile(customProf);
+															return (vModels.length > 0 ? vModels : [customProf.externalModel?.trim() || DEFAULT_PROVIDER_MODELS[customProf.provider] || customProf.name || "custom-model"]).map((mId) => {
+																const isSelectedCustom = !activeIsKeylessServer && activeProfile?.id === customProf.id && (activeModelName === mId || !activeModelName);
+																return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																	type: "button",
+																	onClick: () => {
+																		handleSelectProfile({
+																			...customProf,
+																			externalModel: mId
+																		});
+																		setBottomModelMenuOpen(false);
+																	},
+																	className: `ref-sheet-row ${isSelectedCustom ? "is-selected" : ""}`,
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																		className: "flex flex-col items-start flex-1 min-w-0 text-left",
+																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																			className: "ref-sheet-row-title truncate",
+																			children: customProf.name ? `${customProf.name} · ${mId}` : mId
+																		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																			className: "text-[11px] text-[var(--ink-dim)] truncate w-full mt-0.5",
+																			children: customProf.provider
+																		})]
+																	}), isSelectedCustom && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 text-[var(--primary)] shrink-0" })]
+																}, `${customProf.id}-${mId}`);
+															});
+														})]
 													})]
-												})]
-											})
-										]
+												})
+											]
+										})
 									})
-								})
-							]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-							ref: fileInputRef,
-							type: "file",
-							multiple: true,
-							onChange: handlePickFiles,
-							className: "hidden"
-						})] })
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								ref: fileInputRef,
+								type: "file",
+								multiple: true,
+								onChange: handlePickFiles,
+								className: "hidden"
+							})]
+						})
 					]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ClaudeArtifactPanel, {
 					artifact: activeArtifact,
@@ -35387,7 +35737,10 @@ function App() {
 }
 var bridgeInitialised = false;
 function AppEntry() {
-	if (!bridgeInitialised && typeof window !== "undefined") bridgeInitialised = true;
+	if (!bridgeInitialised && typeof window !== "undefined") {
+		bridgeInitialised = true;
+		initAndroidNativeBridge();
+	}
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(App, {});
 }
 //#endregion

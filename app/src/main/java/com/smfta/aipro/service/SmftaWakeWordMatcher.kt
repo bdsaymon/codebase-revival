@@ -20,12 +20,12 @@ object SmftaWakeWordMatcher {
         """(?:(?:hello|hey|hi|okay|ok|হ্যালো|হেলো|হাই|এই|শোনো|শুনুন|ওকে)[,\s]+)?"""
 
     private val smftRegex = Regex(
-        pattern = """^(?:.*?[,\s])?${GREETING_PREFIX}(?:smfta|smft|s\.m\.f\.t\.?|s\s+m\s+f\s+t|smf\s*t|sm\s*ft|s\s+m\s+f|smf|এসএমএফটিএ|এসএমএফটি|এস\s*এম\s*এফ\s*টি|এস\s*এম\s*এফ)(?=$|[,:.!?\s])[,:.!?\s]*(.*)$""",
+        pattern = """^(?:.*?[,\s])?${GREETING_PREFIX}(?:smfta|smft|s\.m\.f\.t\.?|s\s+m\s+f\s+t|smf\s*t|sm\s*ft|s\s+m\s+f\s+d|smfd|s\s+m\s+f|smf|s\s+m\s+t|s\.m\.t\.?|smt|এসএমএফটিএ|এসএমএফটি|এস\s*এম\s*এফ\s*টি|এস\s*এম\s*এফ\s*ডি|এস\s*এম\s*এফ|এসএমটি|এস\s*এম\s*টি)(?=$|[,:.!?\s])[,:.!?\s]*(.*)$""",
         option = RegexOption.IGNORE_CASE
     )
 
     private val myAgentRegex = Regex(
-        pattern = """^(?:.*?[,\s])?${GREETING_PREFIX}(?:my\s+agent|my\s+a\s*gent|mi\s+agent|মাই\s*এজেন্ট|আমার\s*এজেন্ট|মাই\s*এজেন|আমার\s*এজেন)(?=$|[,:.!?\s])[,:.!?\s]*(.*)$""",
+        pattern = """^(?:.*?[,\s])?${GREETING_PREFIX}(?:my\s+agent|my\s+a\s*gent|mi\s+agent|mai\s+agent|agent|মাই\s*এজেন্ট|আমার\s*এজেন্ট|মাই\s*এজেন|আমার\s*এজেন|এজেন্ট)(?=$|[,:.!?\s])[,:.!?\s]*(.*)$""",
         option = RegexOption.IGNORE_CASE
     )
 

@@ -71,8 +71,32 @@ fun SmftaWorkspaceScreen() {
                 false
             }
         }
+        SmftaBackgroundAssistantService.webSpeechCallback = { payloadJson: String ->
+            val view = webViewRef
+            if (view != null && isPageReady) {
+                view.post {
+                    view.evaluateJavascript(
+                        "window.__onSmftaNativeSpeechEvent && window.__onSmftaNativeSpeechEvent(${JSONObject.quote(payloadJson)});",
+                        null
+                    )
+                }
+            }
+        }
+        SmftaBackgroundAssistantService.webTtsCallback = { payloadJson: String ->
+            val view = webViewRef
+            if (view != null && isPageReady) {
+                view.post {
+                    view.evaluateJavascript(
+                        "window.__onSmftaNativeTtsEvent && window.__onSmftaNativeTtsEvent(${JSONObject.quote(payloadJson)});",
+                        null
+                    )
+                }
+            }
+        }
         onDispose {
             SmftaBackgroundAssistantService.webWakeCallback = null
+            SmftaBackgroundAssistantService.webSpeechCallback = null
+            SmftaBackgroundAssistantService.webTtsCallback = null
             bridge.shutdown()
         }
     }

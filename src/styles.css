@@ -1739,10 +1739,14 @@ body {
 .project-chip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
   margin-bottom: 8px;
-  padding: 7px 10px;
+  padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-2);
@@ -1750,12 +1754,14 @@ body {
 .project-chip-main {
   display: flex;
   flex-direction: column;
+  flex: 1 1 0%;
   min-width: 0;
+  overflow: hidden;
   line-height: 1.25;
   margin-right: auto;
 }
 .project-chip-name {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink);
   overflow: hidden;
@@ -6315,30 +6321,38 @@ body {
 
 @media (max-width: 640px) {
   .app-header {
-    padding: 8px 12px 4px !important;
-    height: 58px !important;
+    padding: 4px 10px !important;
+    height: 48px !important;
   }
   .ref-circle-btn,
   .composer-icon,
   .composer-send {
-    width: 42px !important;
-    height: 42px !important;
+    width: 34px !important;
+    height: 34px !important;
   }
   .v2-main {
-    grid-template-rows: 58px 1fr auto;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: 48px minmax(0, 1fr) auto !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+    overflow-x: hidden !important;
   }
   .composer-wrap {
-    padding: 4px 10px 10px !important;
+    padding: 4px 8px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
   }
   .composer {
-    border-radius: 24px !important;
+    border-radius: 18px !important;
   }
   .composer-bar {
     flex-wrap: nowrap !important;
-    padding: 2px 8px 8px 8px !important;
+    padding: 2px 6px 6px 6px !important;
+    gap: 4px !important;
   }
   .composer-model {
-    max-width: 140px !important;
+    max-width: 130px !important;
+    font-size: 12px !important;
+    height: 30px !important;
+    padding: 0 8px !important;
   }
 }
 
@@ -7173,11 +7187,23 @@ body {
    5. Thinking row (.claude-thinking-row)
    ══════════════════════════════════════════════════════════════════════════ */
 
-/* 1. Message rows & AI message: full-width plain text, no bubble */
+/* 1. Message rows & AI message: full-width plain text, no bubble, compact high-density layout */
+.v2-main {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
 .msg-row {
   width: 100%;
+  max-width: 100%;
   min-width: 0;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
+  box-sizing: border-box;
+}
+.msg-row + .msg-row {
+  margin-top: 8px;
 }
 .msg-row.is-user {
   display: flex;
@@ -7192,10 +7218,17 @@ body {
 .msg-prose {
   font-family: var(--font-serif) !important;
   color: var(--ink) !important;
-  font-size: 15.8px !important;
-  line-height: 1.7 !important;
+  font-size: 14.6px !important;
+  line-height: 1.58 !important;
   background: transparent;
   border: 0;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.msg-prose p + p {
+  margin-top: 0.38rem;
 }
 
 /* 2. User message bubble: right-aligned rounded subtle-surface bubble */
@@ -7203,19 +7236,51 @@ body {
   background: var(--user-bubble-bg) !important;
   color: var(--user-bubble-ink) !important;
   border: 1px solid var(--border) !important;
-  border-radius: var(--bubble-radius, 18px) !important;
-  padding: 11px 16px !important;
-  font-size: 15px !important;
-  line-height: 1.55 !important;
+  border-radius: var(--bubble-radius, 16px) !important;
+  padding: 8px 13px !important;
+  font-size: 14.2px !important;
+  line-height: 1.48 !important;
   box-shadow: none !important;
-  max-width: min(88%, 560px);
+  max-width: min(85%, 520px);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  word-break: break-word;
+  box-sizing: border-box;
+}
+
+@media (max-width: 640px) {
+  .msg-row {
+    margin-bottom: 8px !important;
+  }
+  .msg-row + .msg-row {
+    margin-top: 6px !important;
+  }
+  .msg-prose {
+    font-size: 13.5px !important;
+    line-height: 1.48 !important;
+  }
+  .msg-prose p + p {
+    margin-top: 0.3rem !important;
+  }
+  .msg-user-bubble {
+    font-size: 13.5px !important;
+    line-height: 1.44 !important;
+    padding: 7px 12px !important;
+    border-radius: 15px !important;
+    max-width: 84% !important;
+  }
+  .msg-actions {
+    margin-top: 2px !important;
+  }
 }
 
 /* 3. Composer: large rounded container, auto-growing textarea (max ~8 lines), circular send button, attach button on left */
 .composer-wrap {
-  padding: 6px 14px calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 12px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
   background: linear-gradient(to top, var(--bg) 72%, transparent) !important;
   flex-shrink: 0;
 }
@@ -7223,11 +7288,13 @@ body {
   width: 100%;
   min-width: 0;
   max-width: 760px !important;
+  box-sizing: border-box;
+  overflow: hidden;
   margin: 0 auto;
   border-radius: 20px !important;
   border: 1px solid var(--border) !important;
   background: var(--surface) !important;
-  padding: 4px 6px;
+  padding: 3px 6px;
   box-shadow: 0 6px 24px -10px rgba(0, 0, 0, 0.22) !important;
   transition: border-color 0.16s ease, box-shadow 0.16s ease !important;
 }
@@ -7240,17 +7307,17 @@ body {
 }
 .composer textarea {
   width: 100%;
-  padding: 13px 16px 6px !important;
+  padding: 10px 14px 4px !important;
   border: 0;
   outline: 0;
   background: transparent;
   resize: none;
   color: var(--ink);
   font-family: var(--ui-font);
-  font-size: 15.5px !important;
-  line-height: 1.55 !important;
-  min-height: 46px !important;
-  max-height: 192px !important;
+  font-size: 16px !important;
+  line-height: 1.48 !important;
+  min-height: 40px !important;
+  max-height: 160px !important;
 }
 .composer textarea::placeholder {
   color: var(--ink-dim);

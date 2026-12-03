@@ -677,7 +677,8 @@ const ThinkingAccordion: React.FC<ThinkingAccordionProps> = React.memo(({
 
   const hasRealContent = Boolean(
     thinkingText.trim().length > 0 ||
-      (Array.isArray(statusSteps) && statusSteps.length > 0)
+      (Array.isArray(statusSteps) && statusSteps.length > 0) ||
+      (isStreaming && !hasAnswerStarted)
   );
   const activelyThinking =
     hasRealContent && (isReasoningNow || (isStreaming && !hasAnswerStarted));
@@ -887,13 +888,14 @@ const InteractiveMessageContentInner: React.FC<InteractiveMessageContentProps> =
   const hasAnswerStarted = Boolean(cleanResponse.trim().length > 0);
   const hasRealThinkingOrStatus = Boolean(
     thinkingText.trim().length > 0 ||
-      (Array.isArray(statusSteps) && statusSteps.length > 0)
+      (Array.isArray(statusSteps) && statusSteps.length > 0) ||
+      (isStreaming && !hasAnswerStarted)
   );
   const isReasoningNow = Boolean(
     hasRealThinkingOrStatus &&
       (isThinkingActive || (isStreaming && !hasAnswerStarted))
   );
-  // Phase 3.3 & 3.4: Only show thinking card if thinkingEnabled !== false AND real thinking text or real tool-status events exist
+  // Show thinking card if thinkingEnabled !== false AND real thinking text, status events, or active pre-answer streaming exist
   const showInlineThinkingCard = Boolean(
     thinkingEnabled !== false && hasRealThinkingOrStatus
   );

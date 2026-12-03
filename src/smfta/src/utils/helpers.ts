@@ -1057,7 +1057,9 @@ export function detectInstantSelfUpdate(rawText: string): {
   instantReply?: string;
 } {
   const clean = rawText.trim();
-  if (!clean) return { isSelfUpdateIntent: false, payload: null };
+  if (!clean || clean.length > 160 || clean.includes('\n') || clean.includes('⟦FILE:')) {
+    return { isSelfUpdateIntent: false, payload: null };
+  }
 
   const lower = clean.toLowerCase();
   const hasExplicitUpdateVerb =

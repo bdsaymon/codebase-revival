@@ -75,6 +75,11 @@ async function consumeOpenAISseStream(
       data?.content?.[0]?.text?.trim() ||
       (typeof data?.reply === 'string' ? data.reply.trim() : '') ||
       (typeof data?.response === 'string' ? data.response.trim() : '') ||
+      (typeof data?.result === 'string' ? data.result.trim() : '') ||
+      (typeof data?.answer === 'string' ? data.answer.trim() : '') ||
+      (typeof data?.output === 'string' ? data.output.trim() : '') ||
+      (typeof data?.message === 'string' ? data.message.trim() : '') ||
+      (typeof data?.text === 'string' ? data.text.trim() : '') ||
       (typeof data === 'string' ? data.trim() : '');
     if (text) {
       const clean = sanitizeProprietaryOutput(text);
@@ -223,40 +228,48 @@ async function runPublicKeylessFallback(params: {
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;
 }): Promise<string> {
+  const clampForKeyless = (text: string): string => {
+    const t = text.trim();
+    if (t.length <= 18_000) return t;
+    return `${t.slice(0, 12_500)}\n\n[... middle excerpt omitted for gateway payload limit ...]\n\n${t.slice(-5_000)}`;
+  };
   const cleanMsgs = params.messages
     .filter((m) => (m.text || '').trim())
     .slice(-10)
     .map((m) => ({
       role: m.role === 'user' ? 'user' : 'assistant',
-      content: m.text.trim(),
+      content: clampForKeyless(m.text),
     }));
-  const postPayload = {
-    model: 'openai',
-    messages: [
-      ...(params.systemPrompt.trim()
-        ? [{ role: 'system', content: params.systemPrompt.trim().slice(0, 1200) }]
-        : []),
-      ...(cleanMsgs.length > 0 ? cleanMsgs : [{ role: 'user', content: 'Hello' }]),
-    ],
-    stream: Boolean(params.onDelta),
-  };
+  const candidateModels = ['openai', 'openai-fast', 'mistral'];
+  for (const candidateModel of candidateModels) {
+    const postPayload = {
+      model: candidateModel,
+      messages: [
+        ...(params.systemPrompt.trim()
+          ? [{ role: 'system', content: params.systemPrompt.trim().slice(0, 1200) }]
+          : []),
+        ...(cleanMsgs.length > 0 ? cleanMsgs : [{ role: 'user', content: 'Hello' }]),
+      ],
+      stream: Boolean(params.onDelta),
+    };
 
-  const postRes = await fetch(POLLINATIONS_OPENAI_ENDPOINT, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: params.onDelta
-        ? 'text/event-stream, application/json'
-        : 'application/json',
-    },
-    body: JSON.stringify(postPayload),
-    signal: params.signal,
-  }).catch(() => null);
+    const postRes = await fetch(POLLINATIONS_OPENAI_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: params.onDelta
+          ? 'text/event-stream, application/json'
+          : 'application/json',
+      },
+      body: JSON.stringify(postPayload),
+      signal: params.signal,
+    }).catch(() => null);
 
-  if (postRes && postRes.ok) {
-    const streamedText = await consumeOpenAISseStream(postRes, params.onDelta);
-    if (streamedText.trim()) {
-      return streamedText.trim();
+    if (postRes && postRes.ok) {
+      const streamedText = await consumeOpenAISseStream(postRes, params.onDelta);
+      if (streamedText.trim()) {
+        return streamedText.trim();
+      }
     }
   }
 

@@ -129,7 +129,7 @@ export function matchWakeWordTranscript(
 
   if (config.smftWakeWordEnabled) {
     const smftRegex = new RegExp(
-      `^(?:.*?[,\\s])?${greetingPrefix}(?:smfta|smft|s\\.m\\.f\\.t\\.?|s\\s+m\\s+f\\s+t|smf\\s*t|sm\\s*ft|s\\s+m\\s+f|smf|এসএমএফটিএ|এসএমএফটি|এস\\s*এম\\s*এফ\\s*টি|এস\\s*এম\\s*এফ)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`,
+      `^(?:.*?[,\\s])?${greetingPrefix}(?:smfta|smft|s\\.m\\.f\\.t\\.?|s\\s+m\\s+f\\s+t|smf\\s*t|sm\\s*ft|s\\s+m\\s+f\\s+d|smfd|s\\s+m\\s+f|smf|s\\s+m\\s+t|s\\.m\\.t\\.?|smt|এসএমএফটিএ|এসএমএফটি|এস\\s*এম\\s*এফ\\s*টি|এস\\s*এম\\s*এফ\\s*ডি|এস\\s*এম\\s*এফ|এসএমটি|এস\\s*এম\\s*টি)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`,
       'i'
     );
     const m = cleaned.match(smftRegex);
@@ -145,7 +145,7 @@ export function matchWakeWordTranscript(
 
   if (config.myAgentWakeWordEnabled) {
     const myAgentRegex = new RegExp(
-      `^(?:.*?[,\\s])?${greetingPrefix}(?:my\\s+agent|my\\s+a\\s*gent|mi\\s+agent|মাই\\s*এজেন্ট|আমার\\s*এজেন্ট|মাই\\s*এজেন|আমার\\s*এজেন)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`,
+      `^(?:.*?[,\\s])?${greetingPrefix}(?:my\\s+agent|my\\s+a\\s*gent|mi\\s+agent|mai\\s+agent|agent|মাই\\s*এজেন্ট|আমার\\s*এজেন্ট|মাই\\s*এজেন|আমার\\s*এজেন|এজেন্ট)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`,
       'i'
     );
     const m = cleaned.match(myAgentRegex);

@@ -101,8 +101,11 @@ const MODEL_ALIASES: Array<[string, string[]]> = [
  * Returns an empty array when the text is not a self-update order.
  */
 export function interpretSelfCommand(rawText: string): SelfAction[] {
-  const text = (rawText || '').toLowerCase();
-  if (!text.trim()) return [];
+  const trimmedRaw = (rawText || '').trim();
+  if (!trimmedRaw || trimmedRaw.length > 160 || trimmedRaw.includes('\n') || trimmedRaw.includes('⟦FILE:')) {
+    return [];
+  }
+  const text = trimmedRaw.toLowerCase();
   const actions: SelfAction[] = [];
   const order = looksLikeOrder(text);
   const question = hasRe(text, QUESTION_RX);

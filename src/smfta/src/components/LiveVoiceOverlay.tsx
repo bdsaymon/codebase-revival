@@ -807,8 +807,10 @@ export const LiveVoiceOverlay: React.FC<LiveVoiceOverlayProps> = ({
         return;
       }
 
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const isNativeApk = typeof window !== 'undefined' && Boolean((window as any).SMFTAApkBridge);
       const stream = persistentStreamRef.current;
-      if (!stream || stream.getAudioTracks().every((t) => t.readyState !== 'live')) {
+      if (!isNativeApk && (!stream || stream.getAudioTracks().every((t) => t.readyState !== 'live'))) {
         return;
       }
 
@@ -847,7 +849,7 @@ export const LiveVoiceOverlay: React.FC<LiveVoiceOverlayProps> = ({
       stateRef.current.isSessionListening = true;
 
       // Start lightweight MediaRecorder on the ALREADY-ACTIVE persistent stream (no OS mic beep!)
-      if (isMediaRecorderSupported()) {
+      if (!isNativeApk && stream && isMediaRecorderSupported()) {
         try {
           const mimeType = pickSupportedAudioMimeType();
           turnMimeRef.current = mimeType || 'audio/webm';
@@ -1489,6 +1491,13 @@ export const LiveVoiceOverlay: React.FC<LiveVoiceOverlayProps> = ({
             prefetchedTtsMapRef.current.delete(sentence);
           }
 
+          // 0. Native Android APK fast-path: speak immediately via Android TextToSpeech polyfill (0ms network delay)
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          if (typeof window !== 'undefined' && Boolean((window as any).SMFTAApkBridge) && isSpeechSynthesisSupported()) {
+            await speakSentenceViaBrowser(sentence, msgId, isMaleVoice, voice, ctrl);
+            continue;
+          }
+
           // 1. Primary ultra-low-latency 24kHz PCM stream from Gemini 3.8 Live Native Audio (~320ms first chunk)
           if (!cachedPrefetch && ctx && (ctx.state as string) !== 'suspended') {
             const streamRes = await streamGeminiPcmSpeech({
@@ -1683,6 +1692,41 @@ export const LiveVoiceOverlay: React.FC<LiveVoiceOverlayProps> = ({
         } catch {
           // Will gracefully recover on tap if browser enforces autoplay
         }
+      }
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const nativeBridge = typeof window !== 'undefined' ? (window as any).SMFTAApkBridge : null;
+      if (nativeBridge) {
+        try {
+          nativeBridge.requestMicrophonePermission?.();
+        } catch {
+          // Ignore
+        }
+        setMicStreamLive(true);
+        setIsConnecting(false);
+        stateRef.current.isConnecting = false;
+        setIsDisconnected(false);
+        stateRef.current.isDisconnected = false;
+        setIsReconnecting(false);
+
+        if (allowGreeting && !hasGreetedRef.current) {
+          hasGreetedRef.current = true;
+          isInitialGreetingPendingRef.current = true;
+          const greeting = buildVoiceGreeting(
+            stateRef.current.userName,
+            stateRef.current.voiceLang
+          );
+          setGreetingText(greeting);
+          ttsAbortRef.current = new AbortController();
+          useBrowserTtsForTurnRef.current = false;
+          pendingChunksRef.current = [greeting];
+          aiSpeakingStartedAtRef.current = 0;
+          void drainSpeechPipeline('greeting');
+        } else {
+          isInitialGreetingPendingRef.current = false;
+          startListeningTurn();
+        }
+        return;
       }
 
       if (

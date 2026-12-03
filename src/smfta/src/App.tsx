@@ -132,6 +132,7 @@ import {
   resolveModelForSlot,
   SAVED_PROFILES_KEY,
   formatProviderErrorBn,
+  DEFAULT_PROVIDER_MODELS,
   validateGeminiApiKeyFormat,
 } from './utils/providers';
 import {
@@ -325,6 +326,8 @@ import {
   inferAutomationCommandFromUserQuery,
   parseAndroidAutomationDirectives,
 } from './utils/androidBackgroundAgent';
+import { initAndroidNativeBridge } from './utils/androidBridge';
+initAndroidNativeBridge();
 import { useAuth } from './context/AuthContext';
 import { getSupabase } from './utils/supabaseClient';
 import {
@@ -945,21 +948,28 @@ export default function App() {
     activeProfile?.id === DEFAULT_BUILTIN_PROFILE.id ||
     ((activeProviderId === 'gemini_custom' || activeProviderId === 'gemini_openai') &&
       !activeHasCustomKeys);
-  const activeModelName =
-    activeProfile?.externalModel?.trim() ||
-    settings.externalModel?.trim() ||
-    (activeIsKeylessServer ? builtinTierForModel('', settings.mode).model : '');
+  const activeModelName = activeIsKeylessServer
+    ? activeProfile?.externalModel?.trim() ||
+      settings.externalModel?.trim() ||
+      builtinTierForModel('', settings.mode).model
+    : activeProfile?.externalModel?.trim() ||
+      activeProfile?.availableModels?.[0] ||
+      (settings.externalModel?.trim() && !isV2ModelId(settings.externalModel.trim())
+        ? settings.externalModel.trim()
+        : '') ||
+      DEFAULT_PROVIDER_MODELS[activeProviderId] ||
+      '';
 
   // Human label for chrome (header, message heads, selector button).
   const activeModelLabel = activeIsKeylessServer
     ? builtinTierLabel(activeModelName, settings.mode)
-    : activeModelName || 'No model selected';
+    : activeModelName || activeProfile?.name || 'Custom Model';
 
   const activeAvailableModels = activeProfile
     ? getModelsForProfile(activeProfile)
     : [];
 
-  const activeIsV2 = isV2ModelId(activeModelName);
+  const activeIsV2 = activeIsKeylessServer && isV2ModelId(activeModelName);
   useEffect(() => {
     if (bottomModelMenuOpen && !activeIsV2) {
       setMoreModelsOpen(true);
@@ -1591,17 +1601,33 @@ export default function App() {
     if (streamingMsgId !== null) return;
     // v18.11 + v19.0 — Auto-Save Conversations & Privacy Mode stop disk persistence.
     if (settings.autoSaveChat === false || settings.conversationPrivacyMode) return;
+    const deletedIds = new Set(loadDeletedChatIds());
+    const persistable = chats.filter(
+      (c) => !c.incognito && !deletedIds.has(c.id)
+    );
     try {
-      const deletedIds = new Set(loadDeletedChatIds());
-      const persistable = chats.filter(
-        (c) => !c.incognito && !deletedIds.has(c.id)
-      );
       localStorage.setItem(LS_KEYS.chats, JSON.stringify(persistable));
     } catch {
-      showToast(
-        '⚠️ স্টোরেজ কোটা পূর্ণ — চ্যাট সংরক্ষণে সমস্যা হচ্ছে। অনুগ্রহ করে Backup এক্সপোর্ট করুন।',
-        4500
-      );
+      // Compact oversized inline ⟦FILE:...⟧ payloads for localStorage quota safety while keeping in-memory chats intact
+      try {
+        const compacted = persistable.map((c) => ({
+          ...c,
+          msgs: c.msgs.map((m) => ({
+            ...m,
+            text:
+              m.text && m.text.length > 6000
+                ? m.text.replace(
+                    /⟦FILE:([^\n⟦]+)⟧([\s\S]*?)⟦\/FILE⟧/g,
+                    (_full, fname, body) =>
+                      `⟦FILE:${fname}⟧${String(body || '').slice(0, 3500)}⟦/FILE⟧`
+                  )
+                : m.text,
+          })),
+        }));
+        localStorage.setItem(LS_KEYS.chats, JSON.stringify(compacted));
+      } catch {
+        // Silently ignore storage quota overflow so floating toast doesn't interrupt active chat
+      }
     }
   }, [chats, streamingMsgId, settings.autoSaveChat, settings.conversationPrivacyMode]);
 
@@ -3348,8 +3374,8 @@ export default function App() {
       }
     }
 
-    // 2. Acquire MediaRecorder non-blockingly so waveform + server STT work across all browsers/iframes
-    const hasRecorder = isMediaRecorderSupported();
+    // 2. Acquire MediaRecorder non-blockingly in web browsers (skip on Android Native APK where SpeechRecognizer owns the hardware mic)
+    const hasRecorder = !isStandaloneApkEnv() && isMediaRecorderSupported();
     if (hasRecorder || recognitionStarted) {
       setIsListening(true);
     } else {
@@ -3506,6 +3532,15 @@ export default function App() {
         : []),
     ];
 
+    if (project && !files.some((f) => f.name === project.name)) {
+      const projBlock = projectPromptBlock(project, 80, 36000, rawTxt);
+      files.push({
+        name: project.name,
+        content: projBlock,
+        summary: `${project.files.length} files`,
+      });
+    }
+
     if (!rawTxt && imgs.length === 0 && files.length === 0) return;
 
     // V2 – Special independent daily quota pre-check (blocks cleanly at 100%)
@@ -3552,6 +3587,7 @@ export default function App() {
     setInputText('');
     setPendingImgs([]);
     setPendingFiles([]);
+    setProject(null);
     pasteCounterRef.current = 0;
     if (rawTxt) {
       sentHistoryRef.current.push(rawTxt);
@@ -3883,12 +3919,8 @@ export default function App() {
     appendToMsg?: { id: string; prefixText: string }
   ) => {
     const isLiveVoiceTurn = Boolean(voiceCallOpenRef.current || voiceCallOpen);
-    const isThinkingEnabledAtStart =
-      !isLiveVoiceTurn &&
-      settings.thinkingEnabled !== false &&
-      settings.thinkingMode !== 'off';
     setIsGenerating(true);
-    setIsWaitingFirstToken(!appendToMsg && !isThinkingEnabledAtStart);
+    setIsWaitingFirstToken(!appendToMsg);
     setGenPhase(nextGenPhase(null, { type: 'start' }));
     setGenStepDetail(null);
     const abortCtrl = new AbortController();
@@ -3928,18 +3960,34 @@ export default function App() {
         : settings.mode === 'power' || settings.thinkingMode === 'high'
         ? 'reasoningModel'
         : 'defaultModel';
-    const slotOverride = !overrideProvider
-      ? resolveModelForSlot(slotKeyToCheck, settings, savedProfiles)
-      : null;
-
     const baseProfileSnapshot = resolveActiveProfile(settings, savedProfiles);
+    const isBaseProfileBuiltin =
+      isBuiltinProviderId(baseProfileSnapshot.provider) ||
+      baseProfileSnapshot.id === DEFAULT_BUILTIN_PROFILE.id;
+    const slotOverride =
+      !overrideProvider && isBaseProfileBuiltin
+        ? resolveModelForSlot(slotKeyToCheck, settings, savedProfiles)
+        : null;
+
     const profileSnapshot = slotOverride?.profile || baseProfileSnapshot;
+    const isSnapshotBuiltin =
+      isBuiltinProviderId(profileSnapshot.provider) ||
+      profileSnapshot.id === DEFAULT_BUILTIN_PROFILE.id;
     const candidateExternalModel =
       slotOverride?.modelId ||
       profileSnapshot.externalModel?.trim() ||
-      settings.externalModel?.trim() ||
-      '';
-    const isV2Selected = !overrideProvider && isV2ModelId(candidateExternalModel);
+      (isSnapshotBuiltin
+        ? settings.externalModel?.trim() || ''
+        : profileSnapshot.availableModels?.[0] ||
+          (settings.externalModel?.trim() && !isV2ModelId(settings.externalModel.trim())
+            ? settings.externalModel.trim()
+            : '') ||
+          DEFAULT_PROVIDER_MODELS[profileSnapshot.provider] ||
+          '');
+    const isV2Selected =
+      !overrideProvider &&
+      isSnapshotBuiltin &&
+      isV2ModelId(candidateExternalModel);
     const activeProvider = isV2Selected
       ? 'smfta_cloud'
       : overrideProvider ||
@@ -4923,6 +4971,26 @@ export default function App() {
       const executeClientDirectFallback = async () => {
         try {
           let streamedViaCallback = false;
+          const fallbackMsgs = safeTargetMsgs.map((m, idx) => {
+            const role: 'user' | 'ai' = m.role === 'user' ? 'user' : 'ai';
+            if (
+              idx === safeTargetMsgs.length - 1 &&
+              role === 'user' &&
+              combinedProjectContext &&
+              !m.text.includes('⟦FILE:')
+            ) {
+              return {
+                role,
+                text: `${m.text}\n\n${combinedProjectContext}`,
+                imgs: m.imgs,
+              };
+            }
+            return {
+              role,
+              text: m.text,
+              imgs: m.imgs,
+            };
+          });
           const directReply = await clientDirectCall({
             provider: activeProvider,
             externalKeys: effectiveExternalKeys,
@@ -4931,7 +4999,7 @@ export default function App() {
             customHeaders: profileSnapshot.customHeaders || settings.customHeaders || '',
             customParams: profileSnapshot.customParams || settings.customParams || '',
             mode: settings.mode,
-            messages: contextSlice,
+            messages: fallbackMsgs,
             signal: abortCtrl.signal,
             onDelta: (deltaTxt) => {
               if (!deltaTxt) return;
@@ -5001,20 +5069,20 @@ export default function App() {
           ) {
             throw sseErr;
           }
-          if (!accumulated.trim() && !isV2Request && !abortCtrl.signal.aborted) {
+          if (!accumulated.trim() && (!isV2Request || inStandaloneApk) && !abortCtrl.signal.aborted) {
             usedClientFallback = true;
             await executeClientDirectFallback();
           } else {
             throw sseErr;
           }
         }
-        if (!accumulated.trim() && !usedClientFallback && !isV2Request && !abortCtrl.signal.aborted) {
+        if (!accumulated.trim() && !usedClientFallback && (!isV2Request || inStandaloneApk) && !abortCtrl.signal.aborted) {
           usedClientFallback = true;
           await executeClientDirectFallback();
         }
       } else if (response && !response.ok) {
         const canDirectFallbackOnHttpErr =
-          !isV2Request &&
+          (!isV2Request || inStandaloneApk) &&
           response.status !== 401 &&
           response.status !== 402 &&
           response.status !== 403 &&
@@ -5036,7 +5104,7 @@ export default function App() {
           httpErr.code = errPayload?.errorCode || errPayload?.error?.code;
           throw httpErr;
         }
-      } else if (isV2Request) {
+      } else if (isV2Request && !inStandaloneApk) {
         const v2Spec = getV2ModelSpec(effectiveExternalModel);
         throw new Error(
           `${v2Spec.label} requires the server /api/chat/stream route, which could not be reached.`
@@ -5953,20 +6021,27 @@ export default function App() {
         continue;
       }
 
-      // 1. .zip project archive (with automatic fallback to universal document reader for huge/binary zips)
+      // 1. .zip project archive: extract files AND add to pendingFiles so it sends with the message
       if (/\.zip$/i.test(f.name)) {
         try {
           if (f.size <= 60 * 1024 * 1024) {
             const buf = await f.arrayBuffer();
             const loaded = readZipProject(new Uint8Array(buf), f.name);
             if (loaded.files.length > 0) {
-              setProject(loaded);
-              showToast(
-                `${loaded.name} · ${loaded.files.length} files loaded${
-                  loaded.entry ? ` · entry ${loaded.entry}` : ''
-                }`,
-                4200
-              );
+              currentFileCount += 1;
+              const entryId = createUniqueId('att');
+              const zipText = projectPromptBlock(loaded, 80, 36000);
+              setPendingFiles((prev) => [
+                ...prev,
+                {
+                  id: entryId,
+                  name: loaded.name,
+                  content: zipText,
+                  sizeBytes: f.size,
+                  summary: `${loaded.files.length} files`,
+                  status: 'ready',
+                },
+              ]);
               continue;
             }
           }
@@ -6007,9 +6082,6 @@ export default function App() {
               : item
           )
         );
-        if (!hitFileLimit) {
-          showToast(`✓ ${doc.name} (${doc.summary})`, 3200);
-        }
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : 'Could not read file';
         setPendingFiles((prev) =>
@@ -6594,7 +6666,7 @@ export default function App() {
       )}
 
       {/* MAIN WORKSPACE COLUMN + SIDE-BY-SIDE ARTIFACT PREVIEW */}
-      <div className="flex-1 flex flex-row min-w-0 h-full overflow-hidden">
+      <div className="chat-shell-body flex-1 flex flex-row min-w-0 max-w-full h-full overflow-hidden">
         {currentView === 'workspace' ? (
           <div className="flex-1 flex flex-col min-w-0 h-full">
             <CodeWorkspacePage
@@ -6605,7 +6677,7 @@ export default function App() {
           </div>
         ) : (
           <>
-          <main className={`v2-main flex-1 min-w-0${activeChat.msgs.length === 0 && !isWaitingFirstToken ? ' is-empty' : ''}`}>
+          <main className={`v2-main flex-1 min-w-0 max-w-full overflow-x-hidden${activeChat.msgs.length === 0 && !isWaitingFirstToken ? ' is-empty' : ''}`}>
             {/* HEADER — 01-v5-home.png & 14-three-dot-menu.png */}
             <header className="app-header">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -6821,7 +6893,7 @@ export default function App() {
             </header>
 
             {/* FULL-WIDTH RESPONSIVE CHAT PANEL */}
-            <div className="flex flex-col min-w-0 h-full overflow-hidden">
+            <div className="chat-transcript flex flex-col min-w-0 max-w-full h-full overflow-hidden">
               {/* IN-CHAT FLOATING SEARCH BAR */}
               {inChatSearchOpen && (
                 <div className="app-findbar shrink-0">
@@ -7432,6 +7504,39 @@ export default function App() {
                   </div>
                   );
                 })}
+                {(isWaitingFirstToken || (isGenerating && !streamingMsgId)) && (() => {
+                  const lastUserMsg = [...activeChat.msgs].reverse().find((x) => x.role === 'user');
+                  const rawPrompt = (lastUserMsg?.text || '')
+                    .replace(/⟦FILE:([^\n⟦]+)⟧[\s\S]*?⟦\/FILE⟧/g, '')
+                    .trim();
+                  const waitingSubject = rawPrompt ? deriveInitialThinkingTopic(rawPrompt) : '';
+                  const isBn = /[\u0980-\u09FF]/.test(rawPrompt);
+                  return (
+                    <div className="msg-row is-ai" data-testid="waiting-thinking-row">
+                      <div data-testid="thinking-accordion" className="claude-thinking-row mt-0 mb-2 select-none">
+                        <div
+                          data-testid="thinking-accordion-headline"
+                          className="inline-flex max-w-full items-center gap-2 py-1 px-2.5 -ml-1.5 rounded-lg text-[12.5px] font-medium text-[var(--ink)]"
+                        >
+                          <Brain className="w-3.5 h-3.5 text-[var(--primary)] animate-pulse shrink-0" />
+                          <span data-testid="thinking-accordion-label" className="shrink-0">
+                            {isBn ? 'Thinking… (ভাবছি…)' : 'Thinking…'}
+                          </span>
+                          {settings.showThinkingTopic !== false &&
+                            waitingSubject &&
+                            waitingSubject !== 'আপনার প্রশ্ন' && (
+                              <span
+                                data-testid="thinking-subject-label"
+                                className="text-[12px] text-[var(--ink-dim)]/85 truncate max-w-[200px] sm:max-w-[340px]"
+                              >
+                                · {waitingSubject}
+                              </span>
+                            )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
                 )}
               </div>
@@ -7451,7 +7556,7 @@ export default function App() {
             </div>
 
             {/* VARIATION 2 COMPOSER & FOOTER METADATA */}
-            <div>
+            <div className="chat-footer min-w-0 max-w-full w-full overflow-x-hidden">
               <section className="composer-wrap">
                 {/* Active Multi-Step Task Execution Planner */}
                 {activeTaskPlan && (
@@ -7884,6 +7989,7 @@ export default function App() {
                             className={`composer-send${
                               (inputText.trim() ||
                                 pendingImgs.length > 0 ||
+                                Boolean(project) ||
                                 pendingFiles.some((f) => (f.status || 'ready') === 'ready')) &&
                               !pendingFiles.some((f) => f.status === 'loading')
                                 ? ' is-ready'
@@ -8039,12 +8145,20 @@ export default function App() {
                               })
                               .map((customProf) => {
                                 const vModels = getModelsForProfile(customProf);
-                                if (vModels.length === 0) return null;
-                                return vModels.map((mId) => {
+                                const effectiveModels =
+                                  vModels.length > 0
+                                    ? vModels
+                                    : [
+                                        customProf.externalModel?.trim() ||
+                                          DEFAULT_PROVIDER_MODELS[customProf.provider] ||
+                                          customProf.name ||
+                                          'custom-model',
+                                      ];
+                                return effectiveModels.map((mId) => {
                                   const isSelectedCustom =
                                     !activeIsKeylessServer &&
                                     activeProfile?.id === customProf.id &&
-                                    activeModelName === mId;
+                                    (activeModelName === mId || !activeModelName);
                                   return (
                                     <button
                                       key={`${customProf.id}-${mId}`}
@@ -8058,9 +8172,14 @@ export default function App() {
                                       }}
                                       className={`ref-sheet-row ${isSelectedCustom ? 'is-selected' : ''}`}
                                     >
-                                      <span className="ref-sheet-row-title truncate">
-                                        {mId}
-                                      </span>
+                                      <div className="flex flex-col items-start flex-1 min-w-0 text-left">
+                                        <span className="ref-sheet-row-title truncate">
+                                          {customProf.name ? `${customProf.name} · ${mId}` : mId}
+                                        </span>
+                                        <span className="text-[11px] text-[var(--ink-dim)] truncate w-full mt-0.5">
+                                          {customProf.provider}
+                                        </span>
+                                      </div>
                                       {isSelectedCustom && (
                                         <Check className="w-4 h-4 text-[var(--primary)] shrink-0" />
                                       )}
