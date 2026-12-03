@@ -123,13 +123,13 @@ export function matchWakeWordTranscript(
   }
 
   // Regex patterns for optional greeting + wake word + optional trailing command
-  // Greeting prefix: Hello, Hey, Hi, Okay, Ok, হ্যালো, এই, হাই, শোনো
+  // Greeting prefix: Hello, Hey, Hi, Okay, Ok, হ্যালো, হেলো, এই, হাই, শোনো, শুনুন, ওকে
   const greetingPrefix =
-    '(?:(?:hello|hey|hi|okay|ok|হ্যালো|হাই|এই|শোনো)[,\\s]+)?';
+    '(?:(?:hello|hey|hi|okay|ok|হ্যালো|হেলো|হাই|এই|শোনো|শুনুন|ওকে)[,\\s]+)?';
 
   if (config.smftWakeWordEnabled) {
     const smftRegex = new RegExp(
-      `^(?:.*?[,\\s])?${greetingPrefix}(?:smft|s\\.m\\.f\\.t\\.?|s\\s+m\\s+f\\s+t|smfta|এসএমএফটি|এস\\s*এম\\s*এফ\\s*টি)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`,
+      `^(?:.*?[,\\s])?${greetingPrefix}(?:smfta|smft|s\\.m\\.f\\.t\\.?|s\\s+m\\s+f\\s+t|smf\\s*t|sm\\s*ft|s\\s+m\\s+f|smf|এসএমএফটিএ|এসএমএফটি|এস\\s*এম\\s*এফ\\s*টি|এস\\s*এম\\s*এফ)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`,
       'i'
     );
     const m = cleaned.match(smftRegex);
@@ -145,7 +145,7 @@ export function matchWakeWordTranscript(
 
   if (config.myAgentWakeWordEnabled) {
     const myAgentRegex = new RegExp(
-      `^(?:.*?[,\\s])?${greetingPrefix}(?:my\\s+agent|মাই\\s+এজেন্ট|আমার\\s+এজেন্ট)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`,
+      `^(?:.*?[,\\s])?${greetingPrefix}(?:my\\s+agent|my\\s+a\\s*gent|mi\\s+agent|মাই\\s*এজেন্ট|আমার\\s*এজেন্ট|মাই\\s*এজেন|আমার\\s*এজেন)(?=$|[,:.!?\\s])[,:.!?\\s]*(.*)$`,
       'i'
     );
     const m = cleaned.match(myAgentRegex);
@@ -473,6 +473,7 @@ class AndroidBackgroundAgentController {
         wakeWord: WakeWordName;
         command: string;
         fullTranscript: string;
+        spokenByNativeService?: boolean;
       }) => void)
     | null = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -522,6 +523,7 @@ class AndroidBackgroundAgentController {
           data?.wakeWord === 'My Agent' ? 'My Agent' : 'SMFT';
         const command = String(data?.command || '').trim();
         const fullTranscript = String(data?.fullTranscript || command).trim();
+        const spokenByNativeService = Boolean(data?.spokenByNativeService);
         this.status = {
           ...this.status,
           lastWakeWordDetected: wakeWord,
@@ -530,7 +532,12 @@ class AndroidBackgroundAgentController {
         };
         this.emit();
         if (this.wakeCommandHandler) {
-          this.wakeCommandHandler({ wakeWord, command, fullTranscript });
+          this.wakeCommandHandler({
+            wakeWord,
+            command,
+            fullTranscript,
+            spokenByNativeService,
+          });
         }
       } catch {
         // Ignore malformed callback
@@ -576,6 +583,7 @@ class AndroidBackgroundAgentController {
           wakeWord: WakeWordName;
           command: string;
           fullTranscript: string;
+          spokenByNativeService?: boolean;
         }) => void)
       | null
   ) {

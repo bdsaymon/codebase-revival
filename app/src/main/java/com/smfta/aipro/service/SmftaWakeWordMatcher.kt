@@ -16,13 +16,16 @@ data class WakeMatchResult(
 
 object SmftaWakeWordMatcher {
 
+    private const val GREETING_PREFIX =
+        """(?:(?:hello|hey|hi|okay|ok|হ্যালো|হেলো|হাই|এই|শোনো|শুনুন|ওকে)[,\s]+)?"""
+
     private val smftRegex = Regex(
-        pattern = """^(?:.*?[,\s])?(?:(?:hello|hey|hi|okay|ok|হ্যালো|হাই|এই|শোনো)[,\s]+)?(?:smft|s\.m\.f\.t\.?|s\s+m\s+f\s+t|smfta|এসএমএফটি|এস\s*এম\s*এফ\s*টি)(?=$|[,:.!?\s])[,:.!?\s]*(.*)$""",
+        pattern = """^(?:.*?[,\s])?${GREETING_PREFIX}(?:smfta|smft|s\.m\.f\.t\.?|s\s+m\s+f\s+t|smf\s*t|sm\s*ft|s\s+m\s+f|smf|এসএমএফটিএ|এসএমএফটি|এস\s*এম\s*এফ\s*টি|এস\s*এম\s*এফ)(?=$|[,:.!?\s])[,:.!?\s]*(.*)$""",
         option = RegexOption.IGNORE_CASE
     )
 
     private val myAgentRegex = Regex(
-        pattern = """^(?:.*?[,\s])?(?:(?:hello|hey|hi|okay|ok|হ্যালো|হাই|এই|শোনো)[,\s]+)?(?:my\s+agent|মাই\s+এজেন্ট|আমার\s+এজেন্ট)(?=$|[,:.!?\s])[,:.!?\s]*(.*)$""",
+        pattern = """^(?:.*?[,\s])?${GREETING_PREFIX}(?:my\s+agent|my\s+a\s*gent|mi\s+agent|মাই\s*এজেন্ট|আমার\s*এজেন্ট|মাই\s*এজেন|আমার\s*এজেন)(?=$|[,:.!?\s])[,:.!?\s]*(.*)$""",
         option = RegexOption.IGNORE_CASE
     )
 
@@ -35,6 +38,34 @@ object SmftaWakeWordMatcher {
         smftEnabled = settings.smftWakeWordEnabled,
         myAgentEnabled = settings.myAgentWakeWordEnabled
     )
+
+    fun matchCandidates(
+        candidates: List<String>,
+        settings: SmftaSettings
+    ): WakeMatchResult {
+        val cleanList = candidates.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanList.isEmpty()) {
+            return WakeMatchResult(
+                matched = false,
+                wakeWord = null,
+                commandAfterWakeWord = "",
+                normalizedTranscript = ""
+            )
+        }
+        var bestWakeOnly: WakeMatchResult? = null
+        for (candidate in cleanList) {
+            val res = match(candidate, settings)
+            if (res.matched) {
+                if (res.commandAfterWakeWord.isNotBlank()) {
+                    return res
+                }
+                if (bestWakeOnly == null) {
+                    bestWakeOnly = res
+                }
+            }
+        }
+        return bestWakeOnly ?: match(cleanList.first(), settings)
+    }
 
     fun matchTranscript(
         rawTranscript: String?,

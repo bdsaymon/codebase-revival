@@ -42,6 +42,9 @@ class SmftaApkBridge(
     @Volatile
     private var ttsReady = false
 
+    @Volatile
+    private var pendingSpeech: Pair<String, String>? = null
+
     init {
         mainHandler.post {
             try {
@@ -56,6 +59,13 @@ class SmftaApkBridge(
         ttsReady = (status == TextToSpeech.SUCCESS)
         if (ttsReady) {
             onBridgeEvent("Native Android TTS Ready (bn-BD / en-US)")
+            val queued = pendingSpeech
+            pendingSpeech = null
+            if (queued != null) {
+                mainHandler.post {
+                    speakText(queued.first, queued.second)
+                }
+            }
         }
     }
 
@@ -81,13 +91,22 @@ class SmftaApkBridge(
     fun speakText(text: String?, lang: String?): Boolean {
         val clean = text?.trim().orEmpty()
         if (clean.isEmpty()) return false
-        val engine = tts ?: return false
-        if (!ttsReady) return false
+        val localeTag = if (lang.isNullOrBlank()) "bn-BD" else lang.trim()
+
+        // Coordinate with Background Assistant Service when active so microphone listening pauses during speech
+        if (SmftaBackgroundAssistantService.speakFromBridge(clean, localeTag)) {
+            onBridgeEvent("Speaking via Background Agent ($localeTag): ${clean.take(36)}...")
+            return true
+        }
+
+        val engine = tts
+        if (!ttsReady || engine == null) {
+            pendingSpeech = clean to localeTag
+            return true
+        }
 
         return try {
-            val localeTag = if (lang.isNullOrBlank()) "bn-BD" else lang.trim()
-            val locale = Locale.forLanguageTag(localeTag)
-            engine.language = locale
+            SmftaBackgroundAssistantService.applyBestTtsLanguage(engine, localeTag)
             engine.setSpeechRate(1.0f)
             engine.speak(
                 clean.take(3900),
@@ -95,7 +114,7 @@ class SmftaApkBridge(
                 null,
                 "smfta_utterance_${System.currentTimeMillis()}"
             )
-            onBridgeEvent("Speaking (${locale.toLanguageTag()}): ${clean.take(36)}...")
+            onBridgeEvent("Speaking ($localeTag): ${clean.take(36)}...")
             true
         } catch (_: Throwable) {
             false
@@ -105,6 +124,8 @@ class SmftaApkBridge(
     @JavascriptInterface
     fun stopSpeech() {
         try {
+            pendingSpeech = null
+            SmftaBackgroundAssistantService.stopSpeechFromBridge()
             tts?.stop()
             onBridgeEvent("Speech stopped")
         } catch (_: Throwable) {

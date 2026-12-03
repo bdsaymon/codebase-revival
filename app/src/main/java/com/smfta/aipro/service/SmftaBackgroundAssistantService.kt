@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -57,6 +58,10 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
     @Volatile
     private var awaitingFollowUpForWakeWord: String? = null
     private var followUpExpiresAt: Long = 0L
+    @Volatile
+    private var lastPartialCandidates: List<String> = emptyList()
+    @Volatile
+    private var pendingUtterance: Pair<String, String>? = null
 
     private val unlockAndScreenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -74,6 +79,7 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         store = SmftaLocalStore(applicationContext)
 
         if (!hasMicPermission()) {
@@ -160,6 +166,16 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         ttsReady = (status == TextToSpeech.SUCCESS)
         if (ttsReady) {
+            try {
+                tts?.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+            } catch (_: Throwable) {
+                // Ignore on older platforms
+            }
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
                     isSpeaking = true
@@ -167,15 +183,25 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
 
                 override fun onDone(utteranceId: String?) {
                     isSpeaking = false
-                    scheduleListeningRestart(300L)
+                    serviceState = "running_listening"
+                    scheduleListeningRestart(250L)
                 }
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
                     isSpeaking = false
-                    scheduleListeningRestart(400L)
+                    serviceState = "running_listening"
+                    scheduleListeningRestart(350L)
                 }
             })
+
+            val queued = pendingUtterance
+            pendingUtterance = null
+            if (queued != null) {
+                mainHandler.post {
+                    speakInBackground(queued.first, queued.second)
+                }
+            }
         }
     }
 
@@ -228,14 +254,24 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
                 }
             }
 
-            val langTag = if (settings.replyLang == "en") "en-US" else "bn-BD"
+            val inFollowUp =
+                awaitingFollowUpForWakeWord != null && System.currentTimeMillis() <= followUpExpiresAt
+            val langTag = when {
+                settings.replyLang == "en" -> "en-US"
+                settings.replyLang == "bn" -> "bn-BD"
+                inFollowUp -> "bn-BD"
+                else -> "en-US"
+            }
+
             val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             }
 
+            lastPartialCandidates = emptyList()
             speechRecognizer?.cancel()
             speechRecognizer?.startListening(recIntent)
             isListening = true
@@ -274,30 +310,73 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
 
         override fun onError(error: Int) {
             isListening = false
+            val partials = lastPartialCandidates
+            lastPartialCandidates = emptyList()
+
+            if (
+                (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
+                partials.isNotEmpty()
+            ) {
+                handleRecognizedCandidates(partials)
+                return
+            }
+
+            if (
+                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                error == SpeechRecognizer.ERROR_CLIENT ||
+                error == SpeechRecognizer.ERROR_SERVER
+            ) {
+                stopListeningInternal()
+            }
+
             val settings = store.loadSettings()
             if (settings.backgroundAssistantEnabled && settings.wakeWordEnabled && !isSpeaking) {
-                scheduleListeningRestart(900L)
+                scheduleListeningRestart(700L)
             }
         }
 
         override fun onResults(results: Bundle?) {
             isListening = false
             val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-            val topTranscript = matches.firstOrNull()?.trim().orEmpty()
-            if (topTranscript.isNotEmpty()) {
-                handleRecognizedSpeech(topTranscript)
+            val combined = (matches + lastPartialCandidates)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            lastPartialCandidates = emptyList()
+
+            if (combined.isNotEmpty()) {
+                handleRecognizedCandidates(combined)
             } else {
-                scheduleListeningRestart(500L)
+                scheduleListeningRestart(400L)
             }
         }
 
-        override fun onPartialResults(partialResults: Bundle?) {}
+        override fun onPartialResults(partialResults: Bundle?) {
+            val partials = partialResults
+                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                .orEmpty()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (partials.isNotEmpty()) {
+                lastPartialCandidates = partials
+            }
+        }
+
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }
 
     fun handleRecognizedSpeech(transcript: String) {
+        handleRecognizedCandidates(listOf(transcript))
+    }
+
+    fun handleRecognizedCandidates(candidates: List<String>) {
         val settings = store.loadSettings()
         if (!settings.backgroundAssistantEnabled || !settings.wakeWordEnabled) {
+            return
+        }
+        val cleanCandidates = candidates.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanCandidates.isEmpty()) {
+            scheduleListeningRestart(400L)
             return
         }
 
@@ -307,19 +386,19 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
             awaitingFollowUpForWakeWord = null
             followUpExpiresAt = 0L
             lastWakeWordDetected = activeFollowUpWake
-            processBackgroundUserCommand(activeFollowUpWake, transcript)
+            val nestedMatch = SmftaWakeWordMatcher.matchCandidates(cleanCandidates, settings)
+            val followUpCmd = if (nestedMatch.matched && nestedMatch.commandAfterWakeWord.isNotBlank()) {
+                nestedMatch.commandAfterWakeWord
+            } else {
+                cleanCandidates.first()
+            }
+            processBackgroundUserCommand(activeFollowUpWake, followUpCmd)
             return
         }
 
-        val match = SmftaWakeWordMatcher.matchTranscript(
-            rawTranscript = transcript,
-            wakeWordEnabled = settings.wakeWordEnabled,
-            smftEnabled = settings.smftWakeWordEnabled,
-            myAgentEnabled = settings.myAgentWakeWordEnabled
-        )
-
+        val match = SmftaWakeWordMatcher.matchCandidates(cleanCandidates, settings)
         if (!match.matched || match.wakeWord == null) {
-            scheduleListeningRestart(400L)
+            scheduleListeningRestart(350L)
             return
         }
 
@@ -330,9 +409,21 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
         if (match.commandAfterWakeWord.isNotBlank()) {
             processBackgroundUserCommand(detectedWake, match.commandAfterWakeWord)
         } else {
-            // Wake word spoken alone ("Hello SMFT" / "Hello My Agent"): enter 12s command window and respond
+            // Wake word spoken alone ("Hello SMFT" / "Hello My Agent"): enter 15s command window and respond out loud
             awaitingFollowUpForWakeWord = detectedWake
-            followUpExpiresAt = System.currentTimeMillis() + 12_000L
+            followUpExpiresAt = System.currentTimeMillis() + 15_000L
+
+            if (MainActivity.isActivityVisible) {
+                webWakeCallback?.invoke(
+                    JSONObject().apply {
+                        put("wakeWord", detectedWake)
+                        put("command", "")
+                        put("fullTranscript", match.normalizedTranscript)
+                        put("spokenByNativeService", true)
+                    }.toString()
+                )
+            }
+
             if (settings.voiceResponseEnabled) {
                 val greeting = if (settings.replyLang == "en") {
                     "Yes, $detectedWake is ready. How can I help?"
@@ -350,14 +441,18 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
         serviceState = "responding"
         updateForegroundNotification()
 
-        // 1. If WebView is active and attached, forward to it so live UI and Web AI Engine handle the turn
-        val forwardedToWeb = webWakeCallback?.invoke(
-            JSONObject().apply {
-                put("wakeWord", wakeWord)
-                put("command", userCommand)
-                put("fullTranscript", "$wakeWord $userCommand")
-            }.toString()
-        ) ?: false
+        // 1. If WebView is active in the foreground, forward to it so live UI and Web AI Engine handle the turn
+        val forwardedToWeb = if (MainActivity.isActivityVisible) {
+            webWakeCallback?.invoke(
+                JSONObject().apply {
+                    put("wakeWord", wakeWord)
+                    put("command", userCommand)
+                    put("fullTranscript", "$wakeWord $userCommand")
+                }.toString()
+            ) ?: false
+        } else {
+            false
+        }
 
         if (forwardedToWeb) {
             scheduleListeningRestart(1200L)
@@ -454,7 +549,7 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
                 val fallbackSpeak = if (directAction != null && lastActionSummary != null) {
                     lastActionSummary.orEmpty()
                 } else {
-                    "দুঃখিত, ব্যাকগ্রাউন্ডে উত্তর দিতে সমস্যা হয়েছে।"
+                    "জি বলুন, আমি আপনার কথা শুনেছি। ইন্টারনেট বা এপিআই সংযোগটি একবার যাচাই করুন।"
                 }
                 if (settings.voiceResponseEnabled && fallbackSpeak.isNotBlank()) {
                     speakInBackground(fallbackSpeak, "bn-BD")
@@ -466,23 +561,33 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun speakInBackground(text: String, langTag: String) {
+    fun speakInBackground(text: String, langTag: String) {
         val clean = text.trim()
-        if (clean.isEmpty() || !ttsReady || tts == null) {
+        if (clean.isEmpty()) {
             scheduleListeningRestart(400L)
+            return
+        }
+        val engine = tts
+        if (!ttsReady || engine == null) {
+            pendingUtterance = clean to langTag
+            scheduleListeningRestart(1200L)
             return
         }
         try {
             stopListeningInternal()
             isSpeaking = true
-            tts?.language = Locale.forLanguageTag(langTag)
-            tts?.setSpeechRate(1.0f)
-            tts?.speak(
+            applyBestTtsLanguage(engine, langTag)
+            engine.setSpeechRate(1.0f)
+            val result = engine.speak(
                 clean.take(3500),
                 TextToSpeech.QUEUE_FLUSH,
                 null,
                 "smfta_bg_tts_${System.currentTimeMillis()}"
             )
+            if (result == TextToSpeech.ERROR) {
+                isSpeaking = false
+                scheduleListeningRestart(500L)
+            }
         } catch (_: Throwable) {
             isSpeaking = false
             scheduleListeningRestart(500L)
@@ -569,6 +674,9 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         isServiceRunning = false
         if (serviceState != "awaiting_mic_permission" && serviceState != "awaiting_foreground_or_accessibility") {
             serviceState = "stopped"
@@ -605,6 +713,10 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_BOOT_READY = "com.smfta.aipro.action.BOOT_READY"
 
         @Volatile
+        var activeInstance: SmftaBackgroundAssistantService? = null
+            internal set
+
+        @Volatile
         var isServiceRunning: Boolean = false
             internal set
 
@@ -624,6 +736,47 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
 
         @Volatile
         var webWakeCallback: ((String) -> Boolean)? = null
+
+        fun applyBestTtsLanguage(engine: TextToSpeech, preferredTag: String) {
+            val candidates = listOf(
+                Locale.forLanguageTag(preferredTag.ifBlank { "bn-BD" }),
+                Locale.forLanguageTag("bn-BD"),
+                Locale.forLanguageTag("bn-IN"),
+                Locale.US,
+                Locale.getDefault()
+            )
+            for (loc in candidates) {
+                try {
+                    val res = engine.setLanguage(loc)
+                    if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                        return
+                    }
+                } catch (_: Throwable) {
+                    // Try next locale
+                }
+            }
+        }
+
+        fun speakFromBridge(text: String, langTag: String): Boolean {
+            val svc = activeInstance ?: return false
+            svc.mainHandler.post {
+                svc.speakInBackground(text, langTag)
+            }
+            return true
+        }
+
+        fun stopSpeechFromBridge() {
+            val svc = activeInstance ?: return
+            svc.mainHandler.post {
+                try {
+                    svc.tts?.stop()
+                } catch (_: Throwable) {
+                    // Ignore
+                }
+                svc.isSpeaking = false
+                svc.scheduleListeningRestart(300L)
+            }
+        }
 
         fun hasRecordAudioPermission(context: Context): Boolean {
             return ContextCompat.checkSelfPermission(
@@ -650,13 +803,6 @@ class SmftaBackgroundAssistantService : Service(), TextToSpeech.OnInitListener {
         /**
          * Verifies whether Android 14, 15, and 16 allow starting or updating a
          * FOREGROUND_SERVICE_TYPE_MICROPHONE service right now.
-         *
-         * Under Android 14+ (API 34+), a microphone ForegroundService CANNOT be started
-         * from the background (e.g., from ACTION_BOOT_COMPLETED or an implicit broadcast)
-         * unless:
-         * 1. RECORD_AUDIO runtime permission is granted, AND
-         * 2. Either the service is already running, OR the app has a visible foreground
-         *    Activity, OR the user-enabled SmftaAccessibilityService is actively connected.
          */
         fun canStartMicrophoneForegroundService(
             context: Context,

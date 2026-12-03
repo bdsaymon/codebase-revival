@@ -7,6 +7,7 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const outputPublicDir = path.join(rootDir, ".output", "public");
 const outputServerEntry = path.join(rootDir, ".output", "server", "index.mjs");
 const distDir = path.join(rootDir, "dist");
+const androidAssetsDir = path.join(rootDir, "app", "src", "main", "assets");
 
 async function renderRootHtmlFromServer() {
   const port = 43100 + Math.floor(Math.random() * 800);
@@ -48,7 +49,9 @@ async function renderRootHtmlFromServer() {
 function buildFallbackHtml() {
   const assetsDir = path.join(outputPublicDir, "assets");
   const files = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];
-  const mainJs = files.find((f) => /^main-.*\.js$/.test(f));
+  const mainJs =
+    files.find((f) => /^index-.*\.js$/.test(f)) ||
+    files.find((f) => /^main-.*\.js$/.test(f));
   const stylesCss = files.find((f) => /^styles-.*\.css$/.test(f));
   return `<!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -70,6 +73,33 @@ function buildFallbackHtml() {
 </html>`;
 }
 
+function syncAndroidAssets(sourcePublicDir, targetAssetsDir) {
+  fs.rmSync(targetAssetsDir, { recursive: true, force: true });
+  fs.mkdirSync(targetAssetsDir, { recursive: true });
+
+  for (const topEntry of ["index.html", "favicon.ico", "robots.txt"]) {
+    const srcFile = path.join(sourcePublicDir, topEntry);
+    if (fs.existsSync(srcFile)) {
+      fs.cpSync(srcFile, path.join(targetAssetsDir, topEntry), { force: true });
+    }
+  }
+
+  const srcAssetsSubdir = path.join(sourcePublicDir, "assets");
+  const dstAssetsSubdir = path.join(targetAssetsDir, "assets");
+  if (fs.existsSync(srcAssetsSubdir)) {
+    fs.mkdirSync(dstAssetsSubdir, { recursive: true });
+    for (const entry of fs.readdirSync(srcAssetsSubdir, { withFileTypes: true })) {
+      // Skip user chat media attachments directory so APK stays lean and clean
+      if (entry.name === "aistudio") continue;
+      fs.cpSync(
+        path.join(srcAssetsSubdir, entry.name),
+        path.join(dstAssetsSubdir, entry.name),
+        { recursive: true, force: true }
+      );
+    }
+  }
+}
+
 async function main() {
   if (!fs.existsSync(outputPublicDir)) {
     throw new Error(`.output/public directory not found at ${outputPublicDir}`);
@@ -83,6 +113,10 @@ async function main() {
     indexHtml = buildFallbackHtml();
   }
 
+  // Replace ASCII 0x1F unit separator in inline TanStack Router hydration scripts with \u001f escape
+  // so index.html is always pure printable UTF-8 text
+  indexHtml = indexHtml.replace(/\x1f/g, "\\u001f");
+
   // Write index.html to .output/public/index.html
   fs.writeFileSync(path.join(outputPublicDir, "index.html"), indexHtml, "utf-8");
 
@@ -90,7 +124,10 @@ async function main() {
   fs.mkdirSync(distDir, { recursive: true });
   fs.cpSync(outputPublicDir, distDir, { recursive: true, force: true });
 
-  console.log("[postbuild] Synced .output/public and index.html -> dist/");
+  // Sync web bundle into app/src/main/assets/ so Android APK builds always contain the complete Web UI
+  syncAndroidAssets(outputPublicDir, androidAssetsDir);
+
+  console.log("[postbuild] Synced .output/public -> dist/ and app/src/main/assets/");
 }
 
 main().catch((err) => {

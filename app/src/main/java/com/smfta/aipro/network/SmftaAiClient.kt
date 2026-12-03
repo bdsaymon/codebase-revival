@@ -211,48 +211,49 @@ object SmftaAiClient {
         history: List<ChatMessage>,
         onDelta: (String) -> Unit
     ) {
-        val cleanModel = if (model.isBlank() || model.startsWith("smfta", ignoreCase = true)) {
-            "openai"
-        } else {
-            model
-        }
-        val gotPostResponse = try {
-            streamOpenAiCompatible(
-                endpointUrl = POLLINATIONS_OPENAI_URL,
-                apiKey = "",
-                model = cleanModel,
-                systemPrompt = systemPrompt,
-                history = history,
-                customHeadersJson = "",
-                onDelta = onDelta
-            )
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            false
+        val candidateModels = listOf("openai", "openai-fast", "mistral")
+        for (candidateModel in candidateModels) {
+            val gotPostResponse = try {
+                streamOpenAiCompatible(
+                    endpointUrl = POLLINATIONS_OPENAI_URL,
+                    apiKey = "",
+                    model = candidateModel,
+                    systemPrompt = systemPrompt,
+                    history = history,
+                    customHeadersJson = """{"User-Agent":"Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"}""",
+                    onDelta = onDelta
+                )
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                false
+            }
+            if (gotPostResponse) return
         }
 
-        if (gotPostResponse) return
-
-        // GET fallback for keyless gateway
+        // GET fallback for keyless gateway (encode spaces as %20 in URL path segment)
         val promptJoined = history.takeLast(6).joinToString("\n") { msg ->
             val prefix = if (msg.role == "user") "User" else "Assistant"
             "$prefix: ${msg.text.trim()}"
         }.ifBlank { "Hello" }
 
-        val encoded = URLEncoder.encode(promptJoined.take(1200), "UTF-8")
+        val encoded = URLEncoder.encode(promptJoined.take(900), "UTF-8").replace("+", "%20")
         val url = URL("${POLLINATIONS_GET_URL}$encoded?model=openai")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 20_000
             readTimeout = 35_000
             setRequestProperty("Accept", "text/plain, application/json")
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
+            )
         }
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
-                throw IllegalStateException("Keyless Gateway HTTP $code")
+                throw IllegalStateException("Keyless Gateway HTTP $code ($model)")
             }
             val text = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }.trim()
             if (text.isNotEmpty() && !text.startsWith("<!DOCTYPE", ignoreCase = true)) {

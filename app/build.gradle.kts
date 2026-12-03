@@ -42,7 +42,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            assets.srcDirs("src/main/assets", "../.output/public")
+            assets.srcDirs("src/main/assets")
         }
     }
 

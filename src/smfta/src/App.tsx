@@ -2977,6 +2977,25 @@ export default function App() {
       onDone?.();
       return;
     }
+    if (typeof window !== 'undefined' && window.SMFTAApkBridge?.speakText) {
+      const hasBengali = /[\u0980-\u09FF]/.test(spokenText);
+      const nativeLang = hasBengali
+        ? 'bn-BD'
+        : settings.vlang === 'en-US' || settings.replyLang === 'en'
+          ? 'en-US'
+          : 'bn-BD';
+      const cleanForNative = spokenText
+        .replace(/```[\s\S]*?```/g, ' কোড ব্লক ')
+        .replace(/[*#_`~>]/g, '')
+        .trim();
+      if (cleanForNative && window.SMFTAApkBridge.speakText(cleanForNative, nativeLang)) {
+        if (onDone) {
+          const estMs = Math.min(25000, Math.max(1800, cleanForNative.length * 70));
+          window.setTimeout(() => onDone(), estMs);
+        }
+        return;
+      }
+    }
     bilingualSpeechPlayer.speak({
       text: spokenText,
       msgId,
@@ -5782,7 +5801,7 @@ export default function App() {
 
   useEffect(() => {
     androidBackgroundAgentController.setWakeCommandHandler(
-      ({ wakeWord, command }) => {
+      ({ wakeWord, command, spokenByNativeService }) => {
         if (settings.androidBackgroundAssistant === false) return;
         const cleanCmd = command.trim();
         if (!cleanCmd) {
@@ -5790,7 +5809,7 @@ export default function App() {
             `Wake Word "${wakeWord}" active — বলুন কী করতে পারি`,
             3200
           );
-          if (settings.androidVoiceResponseEnabled !== false) {
+          if (!spokenByNativeService && settings.androidVoiceResponseEnabled !== false) {
             const greeting =
               settings.vlang === 'en-US' || settings.replyLang === 'en'
                 ? `Yes, ${wakeWord} is ready. How can I help you?`
