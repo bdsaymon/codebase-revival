@@ -294,4 +294,25 @@ describe('Hybrid Voice Input & Editorial Thinking Formatting', () => {
     ).rejects.toThrow(/404 NOT_FOUND/);
     expect(fatalCalls).toBe(1);
   });
+
+  it('dynamically analyzes simple vs complex prompts for horizontal thinking status and context steps', async () => {
+    const { analyzeDynamicPromptThinking } = await import(
+      '../smfta/src/utils/thinking'
+    );
+
+    const greeting = analyzeDynamicPromptThinking('হাই');
+    expect(greeting.category).toBe('greeting');
+    expect(greeting.isComplex).toBe(false);
+    expect(greeting.contextSteps).toEqual([]);
+    expect(greeting.activeStatusText).toContain('উত্তর প্রস্তুত করছি');
+
+    const coding = analyzeDynamicPromptThinking(
+      'React এবং Tailwind দিয়ে একটি ডার্ক মোড ড্যাশবোর্ড ওয়েবসাইট বানিয়ে দাও'
+    );
+    expect(coding.isComplex).toBe(true);
+    expect(coding.activeStatusText).toContain('React এবং Tailwind');
+    expect(coding.contextSteps.length).toBeGreaterThanOrEqual(2);
+    expect(coding.contextSteps[0]).toContain('React এবং Tailwind');
+  });
 });
+

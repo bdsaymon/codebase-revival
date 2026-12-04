@@ -390,4 +390,277 @@ export function formatThinkingTopicLead(
   return `${cleanSubject} · ${toBengaliDigits(finalSec)} সেকেন্ড ভেবেছি`;
 }
 
+export type DynamicPromptCategory =
+  | 'greeting'
+  | 'coding'
+  | 'bugfix'
+  | 'website'
+  | 'story'
+  | 'question'
+  | 'general';
+
+export interface DynamicThinkingProfile {
+  topic: string;
+  category: DynamicPromptCategory;
+  isComplex: boolean;
+  preferBengali: boolean;
+  activeStatusText: string;
+  completedStatusText: string;
+  contextSteps: string[];
+}
+
+/**
+ * Dynamically analyzes the user's message content and context to derive a
+ * topic-specific horizontal thinking status and optional multi-step breakdown
+ * for complex requests—with zero artificial delay on the actual response.
+ */
+export function analyzeDynamicPromptThinking(
+  userPrompt: string,
+  thinkingText = '',
+  statusSteps: string[] = []
+): DynamicThinkingProfile {
+  const rawPrompt = String(userPrompt || '').trim();
+  const hasFileBlocks = /⟦FILE:([^\n⟦]+)⟧/.test(rawPrompt);
+  const fileNames: string[] = [];
+  rawPrompt.replace(/⟦FILE:([^\n⟦]+)⟧/g, (_m, name: string) => {
+    const cleanName = String(name || '').trim();
+    if (cleanName && !fileNames.includes(cleanName)) {
+      fileNames.push(cleanName);
+    }
+    return '';
+  });
+
+  const topic = deriveInitialThinkingTopic(rawPrompt);
+  const preferBengali = /[\u0980-\u09FF]/.test(`${rawPrompt} ${thinkingText}`);
+  const cleanText = rawPrompt
+    .replace(/⟦FILE:([^\n⟦]+)⟧[\s\S]*?⟦\/FILE⟧/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const wordCount = cleanText.split(/\s+/).filter(Boolean).length;
+
+  const isGreeting =
+    !hasFileBlocks &&
+    wordCount <= 6 &&
+    /^(?:hi|hello|hey|yo|sup|thanks|thank you|ok|okay|হ্যালো|হাই|সালাম|আসসালামু আলাইকুম|নমস্কার|ধন্যবাদ|কেমন আছো|কেমন আছেন|কি খবর|কী খবর|শুভ সকাল|শুভ রাত্রি)[?!.\s]*$/i.test(
+      cleanText
+    );
+
+  const isBugFix =
+    /\b(?:bug|fix|error|issue|crash|broken|exception|fail|failing|debug|solve)\b|বাগ|ফিক্স|ত্রুটি|সমস্যা|এরর|সমাধান|কাজ করছে না|কাজ করতেছে না|ভেঙে/i.test(
+      cleanText
+    );
+  const isWebsiteOrUi =
+    /\b(?:website|webpage|landing\s*page|dashboard|ui|ux|design|layout|html|css|tailwind|component|theme|card|modal)\b|ওয়েবসাইট|ওয়েবসাইট|ডিজাইন|ইউআই|লেআউট|ড্যাশবোর্ড|পেজ|থিম|কার্ড/i.test(
+      cleanText
+    );
+  const isCoding =
+    /\b(?:code|function|api|script|typescript|javascript|react|python|node|database|sql|json|algorithm|class|hook|apk|android|kotlin)\b|কোড|ফাংশন|এপিআই|স্ক্রিপ্ট|ডাটাবেস|অ্যাপ|প্রোগ্রাম|অ্যালগরিদম/i.test(
+      cleanText
+    );
+  const isStoryOrWriting =
+    /\b(?:story|poem|essay|article|blog|write|letter|script|novel|paragraph|content)\b|গল্প|কবিতা|রচনা|প্রবন্ধ|নিবন্ধ|লেখো|লিখে|চিঠি|কনটেন্ট|অনুচ্ছেদ/i.test(
+      cleanText
+    );
+
+  let category: DynamicPromptCategory = 'general';
+  if (isGreeting) category = 'greeting';
+  else if (isBugFix) category = 'bugfix';
+  else if (isWebsiteOrUi) category = 'website';
+  else if (isCoding) category = 'coding';
+  else if (isStoryOrWriting) category = 'story';
+  else if (/[?？]|কেন|কীভাবে|কিভাবে|কী|কি|কোথায়|কখন|how|what|why|when|where|explain/i.test(cleanText)) {
+    category = 'question';
+  }
+
+  const isComplex =
+    !isGreeting &&
+    (hasFileBlocks ||
+      wordCount > 14 ||
+      cleanText.length > 75 ||
+      category === 'bugfix' ||
+      category === 'website' ||
+      category === 'coding' ||
+      thinkingText.trim().length > 0 ||
+      statusSteps.length > 0);
+
+  const displayTopic =
+    topic && topic !== 'আপনার প্রশ্ন'
+      ? topic
+      : fileNames[0]
+        ? fileNames[0]
+        : cleanText.slice(0, 38) || (preferBengali ? 'আপনার মেসেজ' : 'your message');
+
+  let activeStatusText = '';
+  let completedStatusText = '';
+
+  if (preferBengali) {
+    switch (category) {
+      case 'greeting':
+        activeStatusText = `“${displayTopic}” — উত্তর প্রস্তুত করছি`;
+        completedStatusText = `“${displayTopic}” — তাৎক্ষণিক উত্তর দেওয়া হয়েছে`;
+        break;
+      case 'bugfix':
+        activeStatusText = `“${displayTopic}” এর সমস্যা ও সমাধান বিশ্লেষণ করছি`;
+        completedStatusText = `“${displayTopic}” এর সমস্যা বিশ্লেষণ ও সমাধান সম্পন্ন`;
+        break;
+      case 'website':
+        activeStatusText = `“${displayTopic}” এর ইউআই ও লেআউট কাঠামো সাজাচ্ছি`;
+        completedStatusText = `“${displayTopic}” এর ইউআই ডিজাইন ও লেআউট বিশ্লেষণ সম্পন্ন`;
+        break;
+      case 'coding':
+        activeStatusText = `“${displayTopic}” এর কোড ও লজিক বিশ্লেষণ করছি`;
+        completedStatusText = `“${displayTopic}” এর কোড আর্কিটেকচার ও লজিক সম্পন্ন`;
+        break;
+      case 'story':
+        activeStatusText = `“${displayTopic}” নিয়ে মূল ভাবনা ও লেখার কাঠামো সাজাচ্ছি`;
+        completedStatusText = `“${displayTopic}” নিয়ে লেখার কাঠামো ও উপস্থাপনা সম্পন্ন`;
+        break;
+      case 'question':
+        activeStatusText = `“${displayTopic}” বিষয়ে তথ্য যাচাই ও বিশ্লেষণ করছি`;
+        completedStatusText = `“${displayTopic}” বিষয়ে বিশ্লেষণ ও উত্তর প্রস্তুত সম্পন্ন`;
+        break;
+      default:
+        activeStatusText = `“${displayTopic}” নিয়ে বিশ্লেষণ করছি`;
+        completedStatusText = `“${displayTopic}” নিয়ে বিশ্লেষণ সম্পন্ন`;
+        break;
+    }
+  } else {
+    switch (category) {
+      case 'greeting':
+        activeStatusText = `Preparing response for “${displayTopic}”`;
+        completedStatusText = `Responded to “${displayTopic}”`;
+        break;
+      case 'bugfix':
+        activeStatusText = `Diagnosing root cause & fix for “${displayTopic}”`;
+        completedStatusText = `Diagnosed & resolved “${displayTopic}”`;
+        break;
+      case 'website':
+        activeStatusText = `Designing UI layout & structure for “${displayTopic}”`;
+        completedStatusText = `Completed UI design & layout for “${displayTopic}”`;
+        break;
+      case 'coding':
+        activeStatusText = `Analyzing code architecture & logic for “${displayTopic}”`;
+        completedStatusText = `Completed code architecture & logic for “${displayTopic}”`;
+        break;
+      case 'story':
+        activeStatusText = `Structuring narrative & flow for “${displayTopic}”`;
+        completedStatusText = `Completed narrative structure for “${displayTopic}”`;
+        break;
+      default:
+        activeStatusText = `Analyzing “${displayTopic}”`;
+        completedStatusText = `Analyzed “${displayTopic}”`;
+        break;
+    }
+  }
+
+  // Build context-driven steps for complex tasks from real stream reasoning, status events, and prompt facets
+  const extractedFromStream = extractDynamicThinkingSteps(thinkingText, statusSteps);
+  const contextSteps: string[] = [...extractedFromStream];
+
+  if (isComplex && contextSteps.length === 0) {
+    if (hasFileBlocks && fileNames.length > 0) {
+      contextSteps.push(
+        preferBengali
+          ? `সংযুক্ত ফাইল (${fileNames.slice(0, 2).join(', ')}) ও কনটেক্সট যাচাই`
+          : `Inspecting attached files (${fileNames.slice(0, 2).join(', ')})`
+      );
+    }
+    if (category === 'bugfix') {
+      contextSteps.push(
+        preferBengali
+          ? `“${displayTopic}” এর মূল কারণ ও কোড ফ্লো পরীক্ষা`
+          : `Tracing root cause and flow for “${displayTopic}”`,
+        preferBengali
+          ? `সংশোধিত লজিক ও নির্ভুল সমাধান যাচাই`
+          : `Verifying corrected implementation for “${displayTopic}”`
+      );
+    } else if (category === 'website') {
+      contextSteps.push(
+        preferBengali
+          ? `“${displayTopic}” এর কালার, রেসপনসিভ লেআউট ও কম্পোনেন্ট বিন্যাস`
+          : `Structuring responsive layout & components for “${displayTopic}”`,
+        preferBengali
+          ? `ইন্টারঅ্যাক্টিভ স্টাইল ও প্রোডাকশন কোড প্রস্তুতকরণ`
+          : `Building interactive styles and clean markup for “${displayTopic}”`
+      );
+    } else if (category === 'coding') {
+      contextSteps.push(
+        preferBengali
+          ? `“${displayTopic}” এর রিকোয়ারমেন্ট ও ডাটা স্ট্রাকচার বিশ্লেষণ`
+          : `Analyzing requirements and data flow for “${displayTopic}”`,
+        preferBengali
+          ? `সম্পূর্ণ কার্যকর কোড ও এজ-কেস যাচাই`
+          : `Synthesizing complete code and edge-case handling`
+      );
+    } else {
+      contextSteps.push(
+        preferBengali
+          ? `“${displayTopic}” এর মূল প্রসঙ্গ ও প্রয়োজনীয় তথ্য বিশ্লেষণ`
+          : `Analyzing context and key details for “${displayTopic}”`,
+        preferBengali
+          ? `সুস্পষ্ট ও পূর্ণাঙ্গ উত্তর বিন্যাস`
+          : `Structuring clear and complete response`
+      );
+    }
+  }
+
+  return {
+    topic: displayTopic,
+    category,
+    isComplex,
+    preferBengali,
+    activeStatusText,
+    completedStatusText,
+    contextSteps: contextSteps.slice(0, 4),
+  };
+}
+
+/**
+ * Extracts live dynamic steps from real streamed thinking text and server status events.
+ */
+export function extractDynamicThinkingSteps(
+  thinkingText: string,
+  statusSteps: string[] = []
+): string[] {
+  const steps: string[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (rawLine: string) => {
+    const cleaned = String(rawLine || '')
+      .replace(/^(?:[-*•#>]+|[১-৯\d]+[.)।:-]?|step\s*[১-৯\d]+[:.-]?|ধাপ\s*[১-৯\d]+[:.-]?)\s*/i, '')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .replace(/__(.+?)__/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length < 4) return;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    steps.push(cleaned.length > 105 ? `${cleaned.slice(0, 102).trimEnd()}…` : cleaned);
+  };
+
+  if (Array.isArray(statusSteps)) {
+    for (const st of statusSteps) {
+      pushUnique(st);
+    }
+  }
+
+  const raw = String(thinkingText || '').trim();
+  if (raw) {
+    const paragraphs = formatThinkingParagraphs(raw);
+    for (const p of paragraphs) {
+      if (p.title) {
+        pushUnique(p.title);
+      } else if (p.body) {
+        const firstLine = p.body.split(/\r?\n/)[0] || '';
+        pushUnique(firstLine);
+      }
+      if (steps.length >= 4) break;
+    }
+  }
+
+  return steps.slice(0, 4);
+}
+
 

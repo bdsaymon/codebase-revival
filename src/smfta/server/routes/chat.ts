@@ -1396,6 +1396,17 @@ chatRouter.post('/chat/stream', async (req: Request, res: Response) => {
         })}`
       : v2SystemInstruction;
 
+    const isInstantV2Greeting =
+      lastUserImgs.length === 0 && INSTANT_GREETING_REGEX.test(lastUserText);
+    const v2ThinkingEnabled =
+      !liveVoiceMode && !isInstantV2Greeting && requestedThinkingMode !== 'off';
+    const v2ThinkingEffort: 'low' | 'medium' | 'high' =
+      !v2ThinkingEnabled
+        ? 'low'
+        : lastUserText.length <= 48 && requestedThinkingMode !== 'high'
+        ? 'low'
+        : requestedThinkingMode;
+
     let v2StreamRes = await streamV2FirebaseModel({
       modelId: v2ModelId,
       systemInstruction: effectiveV2SysInstruction,
@@ -1403,9 +1414,8 @@ chatRouter.post('/chat/stream', async (req: Request, res: Response) => {
       signal: upstreamAbortController.signal,
       emitDelta,
       emitThinking,
-      thinkingEnabled: !liveVoiceMode && requestedThinkingMode !== 'off',
-      thinkingEffort:
-        liveVoiceMode || requestedThinkingMode === 'off' ? 'low' : requestedThinkingMode,
+      thinkingEnabled: v2ThinkingEnabled,
+      thinkingEffort: v2ThinkingEffort,
       liveVoiceMode,
       apiKeyOverride: serverEnvGeminiKey || resolvedGeminiKey.apiKey || undefined,
       maxOutputTokensOverride: liveVoiceMode
@@ -2063,6 +2073,13 @@ chatRouter.post('/chat/stream', async (req: Request, res: Response) => {
         ? built.adHocProviders[0].provider.models[0]?.model_id || 'gemini-3.1-flash-lite'
         : activeCustomModelName || undefined;
 
+    const fastThinkingModeForEngine: 'off' | 'low' | 'medium' | 'high' =
+      lastUserImgs.length === 0 && INSTANT_GREETING_REGEX.test(lastUserText)
+        ? 'off'
+        : algoDecision.complexity === 'instant' && effectiveThinkingMode !== 'off' && effectiveThinkingMode !== 'high'
+        ? 'low'
+        : effectiveThinkingMode;
+
     // 4a. Use SSE streaming when supportsStreaming !== false
     if (supportsStreaming !== false) {
       const streamRes = await engine.stream(
@@ -2086,7 +2103,7 @@ chatRouter.post('/chat/stream', async (req: Request, res: Response) => {
           topP: typeof topP === 'number' ? topP : algoDecision.topP,
           topK: parsedTopK,
           stopSequences: parsedStopSequences,
-          thinkingMode: effectiveThinkingMode,
+          thinkingMode: fastThinkingModeForEngine,
           customParams: parsedCustomParams,
           perAttemptTimeoutMs,
           language:

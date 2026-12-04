@@ -1,9 +1,9 @@
 import React, { useMemo } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Brain } from 'lucide-react';
 import type { ChatMessage, InlineRevision, ProactiveSuggestion } from '../../types';
 import type { FileArtifactItem } from '../../utils/fileArtifacts';
 import { deriveInitialThinkingTopic } from '../../utils/thinking';
+import { ThinkingAccordion } from '../InteractiveMessageContent';
 import { ChatMessageItem } from './ChatMessageItem';
 
 export interface VirtualizedChatListProps {
@@ -80,14 +80,20 @@ export const VirtualizedChatList: React.FC<VirtualizedChatListProps> = ({
     return null;
   }, [messages]);
 
-  const waitingSubject = useMemo(() => {
-    if (!isWaitingFirstToken) return '';
+  const { waitingPrompt, waitingSubject } = useMemo(() => {
+    if (!isWaitingFirstToken) return { waitingPrompt: '', waitingSubject: '' };
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === 'user') {
-        return deriveInitialThinkingTopic(messages[i].text || '');
+        const raw = (messages[i].text || '')
+          .replace(/⟦FILE:([^\n⟦]+)⟧[\s\S]*?⟦\/FILE⟧/g, '')
+          .trim();
+        return {
+          waitingPrompt: raw,
+          waitingSubject: deriveInitialThinkingTopic(raw),
+        };
       }
     }
-    return '';
+    return { waitingPrompt: '', waitingSubject: '' };
   }, [isWaitingFirstToken, messages]);
 
   const totalCount = messages.length + (isWaitingFirstToken ? 1 : 0);
@@ -149,23 +155,18 @@ export const VirtualizedChatList: React.FC<VirtualizedChatListProps> = ({
 
         {isWaitingFirstToken && (
           <div className="msg-row is-ai">
-            <div data-testid="thinking-accordion" className="mt-0 mb-2.5 select-none">
-              <div
-                data-testid="thinking-accordion-headline"
-                className="inline-flex items-center gap-2 py-1 px-2.5 -ml-1.5 rounded-lg text-[12.5px] font-medium text-[var(--ink)]"
-              >
-                <Brain className="w-3.5 h-3.5 text-[var(--primary)] animate-pulse shrink-0" />
-                <span>{/[\u0980-\u09FF]/.test(waitingSubject) ? 'ভাবছি…' : 'Thinking…'}</span>
-                {showThinkingTopic && waitingSubject && waitingSubject !== 'আপনার প্রশ্ন' && (
-                  <span
-                    data-testid="thinking-subject-label"
-                    className="text-[12px] text-[var(--ink-dim)]/80 truncate max-w-[240px]"
-                  >
-                    · {waitingSubject}
-                  </span>
-                )}
-              </div>
-            </div>
+            <ThinkingAccordion
+              thinkingText=""
+              isReasoningNow={true}
+              isStreaming={true}
+              hasAnswerStarted={false}
+              liveThinkingSummary={liveThinkingSummary}
+              showThinkingTopic={showThinkingTopic}
+              autoCollapseThinking={autoCollapseThinking}
+              thinkingSubject={waitingSubject}
+              userPromptPreview={waitingPrompt}
+              preferBengali={/[\u0980-\u09FF]/.test(waitingPrompt)}
+            />
           </div>
         )}
       </div>
@@ -197,23 +198,18 @@ export const VirtualizedChatList: React.FC<VirtualizedChatListProps> = ({
           >
             {isWaitingRow ? (
               <div className="msg-row is-ai">
-                <div data-testid="thinking-accordion" className="mt-0 mb-2.5 select-none">
-                  <div
-                    data-testid="thinking-accordion-headline"
-                    className="inline-flex items-center gap-2 py-1 px-2.5 -ml-1.5 rounded-lg text-[12.5px] font-medium text-[var(--ink)]"
-                  >
-                    <Brain className="w-3.5 h-3.5 text-[var(--primary)] animate-pulse shrink-0" />
-                    <span>{/[\u0980-\u09FF]/.test(waitingSubject) ? 'ভাবছি…' : 'Thinking…'}</span>
-                    {showThinkingTopic && waitingSubject && waitingSubject !== 'আপনার প্রশ্ন' && (
-                      <span
-                        data-testid="thinking-subject-label"
-                        className="text-[12px] text-[var(--ink-dim)]/80 truncate max-w-[240px]"
-                      >
-                        · {waitingSubject}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                <ThinkingAccordion
+                  thinkingText=""
+                  isReasoningNow={true}
+                  isStreaming={true}
+                  hasAnswerStarted={false}
+                  liveThinkingSummary={liveThinkingSummary}
+                  showThinkingTopic={showThinkingTopic}
+                  autoCollapseThinking={autoCollapseThinking}
+                  thinkingSubject={waitingSubject}
+                  userPromptPreview={waitingPrompt}
+                  preferBengali={/[\u0980-\u09FF]/.test(waitingPrompt)}
+                />
               </div>
             ) : (() => {
               const m = messages[vItem.index];

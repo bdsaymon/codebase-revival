@@ -149,6 +149,7 @@ import {
 } from './utils/exportData';
 import {
   InteractiveMessageContent,
+  ThinkingAccordion,
   extractThinkingAndResponse,
 } from './components/InteractiveMessageContent';
 import {
@@ -428,7 +429,10 @@ import {
   shouldPollRollingVoiceTranscript,
   VoiceLangMode,
 } from './utils/voiceEngine';
-import { deriveInitialThinkingTopic } from './utils/thinking';
+import {
+  analyzeDynamicPromptThinking,
+  deriveInitialThinkingTopic,
+} from './utils/thinking';
 import {
   cleanupStaleLocalStorage,
   runSystemDiagnostics,
@@ -4594,8 +4598,13 @@ export default function App() {
       let revealLast = 0;
       let revealFinishing = false;
       let revealDoneCb: (() => void) | null = null;
+      const dynamicThinkingProfile = analyzeDynamicPromptThinking(lastUserPrompt);
       let liveThinking = '';
-      let liveStatusSteps: string[] = [];
+      let liveStatusSteps: string[] = isThinkingEnabledForTurn
+        ? dynamicThinkingProfile.isComplex
+          ? [...dynamicThinkingProfile.contextSteps]
+          : [dynamicThinkingProfile.completedStatusText]
+        : [];
 
       const buildEffectiveLiveThinking = (): string | undefined => {
         if (!isThinkingEnabledForTurn) return undefined;
@@ -4625,7 +4634,6 @@ export default function App() {
           if (
             !visible.trim() &&
             !liveThinking.trim() &&
-            liveStatusSteps.length === 0 &&
             !effectiveThinking
           ) {
             return;
@@ -7513,27 +7521,18 @@ export default function App() {
                   const isBn = /[\u0980-\u09FF]/.test(rawPrompt);
                   return (
                     <div className="msg-row is-ai" data-testid="waiting-thinking-row">
-                      <div data-testid="thinking-accordion" className="claude-thinking-row mt-0 mb-2 select-none">
-                        <div
-                          data-testid="thinking-accordion-headline"
-                          className="inline-flex max-w-full items-center gap-2 py-1 px-2.5 -ml-1.5 rounded-lg text-[12.5px] font-medium text-[var(--ink)]"
-                        >
-                          <Brain className="w-3.5 h-3.5 text-[var(--primary)] animate-pulse shrink-0" />
-                          <span data-testid="thinking-accordion-label" className="shrink-0">
-                            {isBn ? 'Thinking… (ভাবছি…)' : 'Thinking…'}
-                          </span>
-                          {settings.showThinkingTopic !== false &&
-                            waitingSubject &&
-                            waitingSubject !== 'আপনার প্রশ্ন' && (
-                              <span
-                                data-testid="thinking-subject-label"
-                                className="text-[12px] text-[var(--ink-dim)]/85 truncate max-w-[200px] sm:max-w-[340px]"
-                              >
-                                · {waitingSubject}
-                              </span>
-                            )}
-                        </div>
-                      </div>
+                      <ThinkingAccordion
+                        thinkingText=""
+                        isReasoningNow={true}
+                        isStreaming={true}
+                        hasAnswerStarted={false}
+                        liveThinkingSummary={true}
+                        showThinkingTopic={settings.showThinkingTopic !== false}
+                        autoCollapseThinking={settings.autoCollapseThinking !== false}
+                        thinkingSubject={waitingSubject}
+                        userPromptPreview={rawPrompt}
+                        preferBengali={isBn}
+                      />
                     </div>
                   );
                 })()}

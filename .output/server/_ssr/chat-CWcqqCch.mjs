@@ -1,19 +1,19 @@
 import { t as APP_VERSION } from "./version-DomTpKw0.mjs";
 import { i as resolveActiveSystemLabel, n as buildCreatorAndSecurityDirective } from "./creatorIdentity-TTkWUL_b.mjs";
 import { A as isSensitiveFact, I as migrateMemory, L as parseExtractedMemoriesJson, M as looksTruncated, P as mergeContinuationText, f as buildMemoryPromptBlock, h as createIdleWatchdog, i as FILE_ARTIFACT_SYSTEM_DIRECTIVE, j as isV2ModelId, k as getV2ModelSpec, m as continuationDirective, s as MASTER_PROFILE_PROMPT_BASELINE } from "./v2UsageLimits-CoUNIKES.mjs";
-import { a as supportsNativeThinking } from "./thinking-DAYUonWm.mjs";
+import { o as supportsNativeThinking } from "./thinking-B9cCsBae.mjs";
 import { r as SERVER_KEY_DAILY_CAP_REACHED_MESSAGE_BN } from "./security-BYIeBrUe.mjs";
 import { Router } from "./express-DfD0yhJD.mjs";
 import { _ as resolveGeminiApiKey, a as buildXrahatPrompt, b as sanitizeProprietaryOutput, d as extractXrahatReply, g as resolveEffectiveProvider, h as parseXrahatSseEvent, l as extractApiKeyList, n as POLLINATIONS_OPENAI_URL, o as buildXrahatUrl } from "./keyResolver-CxRLsCWX.mjs";
 import { c as verifyConnectionTargetSafe } from "./storage-DcJUjZ_L.mjs";
-import { a as getSharedHardenedEngine, c as parseCustomParamsSafe, i as formatActionableProviderError, l as sanitizeErrorMsg, n as callBackendEngine, o as normalizeGeminiModelName, t as buildAdHocProviderConfig } from "./aiClient-eW2qmRky.mjs";
+import { a as getSharedHardenedEngine, c as parseCustomParamsSafe, i as formatActionableProviderError, l as sanitizeErrorMsg, n as callBackendEngine, o as normalizeGeminiModelName, t as buildAdHocProviderConfig } from "./aiClient-C_0YRuV2.mjs";
 import { c as hasUnclosedCodeFence, d as isLongCodeOrWritingRequest, f as matchTrainedWeights, l as hasUnclosedHtmlDocument, m as setCachedResponse, n as classifyPromptComplexity, p as retrainModelWeights, r as getCachedResponse, s as hasUnclosedArtifactTag, t as INSTANT_GREETING_REGEX, u as interceptIdentityQuery } from "./intentRules-h5lRGT_x.mjs";
 import { r as ThinkingLevel, t as GoogleGenAI } from "../_libs/@google/genai.mjs";
 import { a as isServerAuthorizedTester, c as setServerV2UsageCountForTesting, i as getV2GeminiApiKey, l as streamV2FirebaseModel, n as formatGeminiContents, r as getAllV2ModelStatusesForUser, t as checkAndConsumeServerV2Quota, u as updateServerV2QuotaConfig } from "./v2FirebaseAi-C1PFK1tG.mjs";
 import { c as retrieveRelevantV2Memories, l as retrieveV2RagContext } from "./v2Rag-DRsZHEua.mjs";
 import { n as parseJsonProviderSpec, t as executeJsonProviderChat } from "./jsonProviderGateway-DhJYhYm-.mjs";
 import { performance } from "node:perf_hooks";
-//#region node_modules/.nitro/vite/services/ssr/assets/chat-DfRAz8i8.js
+//#region node_modules/.nitro/vite/services/ssr/assets/chat-CWcqqCch.js
 var SYSTEM_IDENTITY_CORE_DIRECTIVE = `# SYSTEM IDENTITY & CORE DIRECTIVE
 You are an Advanced Autonomous AI System powered by world-class reasoning, precision software engineering, and elite multilingual capabilities. Your mission is to solve complex problems, write production-grade code, analyze data deeply, and deliver verifiable solutions without unnecessary filler.
 
@@ -1483,6 +1483,9 @@ chatRouter.post("/chat/stream", async (req, res) => {
 				userName: String(nickname || userName || "").trim(),
 				wantsDetailedVoiceReply: v2WantsDetailedVoice
 			})}` : v2SystemInstruction;
+			const isInstantV2Greeting = lastUserImgs.length === 0 && INSTANT_GREETING_REGEX.test(lastUserText);
+			const v2ThinkingEnabled = !liveVoiceMode && !isInstantV2Greeting && requestedThinkingMode !== "off";
+			const v2ThinkingEffort = !v2ThinkingEnabled ? "low" : lastUserText.length <= 48 && requestedThinkingMode !== "high" ? "low" : requestedThinkingMode;
 			let v2StreamRes = await streamV2FirebaseModel({
 				modelId: v2ModelId,
 				systemInstruction: effectiveV2SysInstruction,
@@ -1490,8 +1493,8 @@ chatRouter.post("/chat/stream", async (req, res) => {
 				signal: upstreamAbortController.signal,
 				emitDelta,
 				emitThinking,
-				thinkingEnabled: !liveVoiceMode && requestedThinkingMode !== "off",
-				thinkingEffort: liveVoiceMode || requestedThinkingMode === "off" ? "low" : requestedThinkingMode,
+				thinkingEnabled: v2ThinkingEnabled,
+				thinkingEffort: v2ThinkingEffort,
 				liveVoiceMode,
 				apiKeyOverride: serverEnvGeminiKey || resolvedGeminiKey.apiKey || void 0,
 				maxOutputTokensOverride: liveVoiceMode ? v2WantsDetailedVoice ? 480 : 200 : void 0
@@ -1911,6 +1914,7 @@ chatRouter.post("/chat/stream", async (req, res) => {
 		if (shouldTryEngineCandidates) {
 			const isolateCustom = built.hasUserKeys || effectiveProvider === "custom" || effectiveProvider === "ollama" || effectiveProvider === "lmstudio";
 			const preferredModelForEngine = effectiveProvider === "gemini_custom" || effectiveProvider === "gemini_openai" ? activeCustomModelName ? normalizeGeminiModelName(activeCustomModelName) : "gemini-3.1-flash-lite" : built.adHocProviders[0]?.provider.provider_id === "gemini_server" ? built.adHocProviders[0].provider.models[0]?.model_id || "gemini-3.1-flash-lite" : activeCustomModelName || void 0;
+			const fastThinkingModeForEngine = lastUserImgs.length === 0 && INSTANT_GREETING_REGEX.test(lastUserText) ? "off" : algoDecision.complexity === "instant" && effectiveThinkingMode !== "off" && effectiveThinkingMode !== "high" ? "low" : effectiveThinkingMode;
 			if (supportsStreaming !== false) {
 				const streamRes = await engine.stream({
 					userId: scopedUserId,
@@ -1924,7 +1928,7 @@ chatRouter.post("/chat/stream", async (req, res) => {
 					topP: typeof topP === "number" ? topP : algoDecision.topP,
 					topK: parsedTopK,
 					stopSequences: parsedStopSequences,
-					thinkingMode: effectiveThinkingMode,
+					thinkingMode: fastThinkingModeForEngine,
 					customParams: parsedCustomParams,
 					perAttemptTimeoutMs,
 					language: replyLang === "bn" || replyLang === "en" ? replyLang : "auto",
