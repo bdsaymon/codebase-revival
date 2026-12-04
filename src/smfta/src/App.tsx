@@ -5478,12 +5478,14 @@ export default function App() {
         statusSteps: finalCompletedMsg.statusSteps ?? m.statusSteps,
       }));
 
-      // Automatically open side-by-side Live Preview when previewable HTML/CSS/JS/React/SVG is generated
-      // Never trigger automatic workspace/preview navigation during Live Voice Mode
+      // Automatically open side-by-side Live Preview on wide desktop screens only when explicitly enabled
+      // Never trigger automatic workspace/preview navigation popups on mobile/APK or during Live Voice Mode
       if (
         !isLiveVoiceTurn &&
         !voiceCallOpenRef.current &&
-        settings.autoOpenLivePreview !== false &&
+        settings.autoOpenLivePreview === true &&
+        typeof window !== 'undefined' &&
+        window.innerWidth >= 1024 &&
         finalCompletedMsg.text
       ) {
         const autoPreviewPayload = extractPreviewableArtifactFromMessage(
@@ -7183,6 +7185,11 @@ export default function App() {
                             userPromptPreview={prevUserMsg?.text || ''}
                             showThinkingTopic={settings.showThinkingTopic !== false}
                             autoCollapseThinking={true}
+                            onSelectFollowUp={(followUpPrompt) => {
+                              if (!isGenerating) {
+                                void handleSend(followUpPrompt);
+                              }
+                            }}
                           />
 
                           {/* Artifact / Downloadable Card (Screenshot 1 style) */}

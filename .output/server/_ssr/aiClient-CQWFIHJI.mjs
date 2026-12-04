@@ -1,9 +1,9 @@
-import { i as extractSseEventsFromLine, n as buildGeminiThinkingConfig } from "./thinking-B9cCsBae.mjs";
+import { a as extractSseEventsFromLine, n as buildGeminiThinkingConfig } from "./thinking-B7LO7xus.mjs";
 import { d as redactSecrets, i as buildPromptInjectionGuard, n as ENGINE_DEFAULTS, r as SERVER_KEY_DAILY_CAP_REACHED_MESSAGE_BN, s as formatKeyLast4, u as redactPersonalData } from "./security-BYIeBrUe.mjs";
 import { a as buildXrahatPrompt, b as sanitizeProprietaryOutput, c as detectProviderFromKey, d as extractXrahatReply, f as inferModelForCustomBaseUrl, g as resolveEffectiveProvider, i as buildProviderModelCandidates, m as normalizeEndpointUrl, n as POLLINATIONS_OPENAI_URL, o as buildXrahatUrl, r as PROVIDER_ENDPOINTS, s as decryptKeyPayloadIfSupported, u as extractTextFromOpenAIJson, v as resolveGroqModel, y as resolveServerEnvGeminiKey } from "./keyResolver-CxRLsCWX.mjs";
 import { a as mapKeyStateToSimplified, c as verifyConnectionTargetSafe, n as DEFAULT_ENGINE_REGISTRY_CONFIG, o as validateCustomHeaders, r as DurableStorage, s as validateRegistryConfig, t as CasConflictError } from "./storage-DcJUjZ_L.mjs";
 import crypto from "node:crypto";
-//#region node_modules/.nitro/vite/services/ssr/assets/aiClient-C_0YRuV2.js
+//#region node_modules/.nitro/vite/services/ssr/assets/aiClient-CQWFIHJI.js
 /**
 * C2: Converts canonical messages into OpenAI-compatible format.
 * Preserves system instruction at top, enforces call-result pairing.

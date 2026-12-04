@@ -68,6 +68,7 @@ export interface ChatMessageItemProps {
   isSpeaking?: boolean;
   isBackupVoice?: boolean;
   onToggleSpeak?: (message: ChatMessage) => void;
+  onSelectFollowUp?: (prompt: string) => void;
 }
 
 const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
@@ -95,6 +96,7 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
   isSpeaking = false,
   isBackupVoice = false,
   onToggleSpeak,
+  onSelectFollowUp,
 }) => {
   const [feedbackReasonOpen, setFeedbackReasonOpen] = useState(false);
   const [feedbackReasonInput, setFeedbackReasonInput] = useState(
@@ -194,6 +196,7 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
               userPromptPreview={prevUserPrompt}
               showThinkingTopic={showThinkingTopic}
               autoCollapseThinking={autoCollapseThinking}
+              onSelectFollowUp={onSelectFollowUp}
             />
 
             {(m.selfUpdateSummary ||

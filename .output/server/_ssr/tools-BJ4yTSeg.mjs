@@ -4,13 +4,13 @@ import { p as timingSafeTokenEqual } from "./security-BYIeBrUe.mjs";
 import { Router } from "./express-DfD0yhJD.mjs";
 import { _ as resolveGeminiApiKey, b as sanitizeProprietaryOutput } from "./keyResolver-CxRLsCWX.mjs";
 import { c as verifyConnectionTargetSafe } from "./storage-DcJUjZ_L.mjs";
-import { a as getSharedHardenedEngine, l as sanitizeErrorMsg, n as callBackendEngine, u as validateStructuredOutput } from "./aiClient-C_0YRuV2.mjs";
+import { a as getSharedHardenedEngine, l as sanitizeErrorMsg, n as callBackendEngine, u as validateStructuredOutput } from "./aiClient-CQWFIHJI.mjs";
 import { a as getNeuralStatus, i as getMaxResponseCacheSize, o as getResponseCacheSize, p as retrainModelWeights } from "./intentRules-h5lRGT_x.mjs";
 import { n as Modality, r as ThinkingLevel, t as GoogleGenAI } from "../_libs/@google/genai.mjs";
 import { i as getV2GeminiApiKey } from "./v2FirebaseAi-C1PFK1tG.mjs";
 import { n as generateOrEditGeminiImage } from "./geminiService-D_ClHT8N.mjs";
 import crypto from "node:crypto";
-//#region node_modules/.nitro/vite/services/ssr/assets/tools-BHTBFY-U.js
+//#region node_modules/.nitro/vite/services/ssr/assets/tools-BJ4yTSeg.js
 var toolsRouter = Router();
 function isAdminAuthorized(req) {
 	const adminToken = (process.env.AI_ADMIN_TOKEN || "").trim();

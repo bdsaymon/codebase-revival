@@ -304,15 +304,51 @@ describe('Hybrid Voice Input & Editorial Thinking Formatting', () => {
     expect(greeting.category).toBe('greeting');
     expect(greeting.isComplex).toBe(false);
     expect(greeting.contextSteps).toEqual([]);
+    expect(greeting.activeStatusText).not.toContain('হাই');
     expect(greeting.activeStatusText).toContain('উত্তর প্রস্তুত করছি');
+    expect(greeting.thoughtGlimpses.length).toBeGreaterThanOrEqual(2);
 
     const coding = analyzeDynamicPromptThinking(
       'React এবং Tailwind দিয়ে একটি ডার্ক মোড ড্যাশবোর্ড ওয়েবসাইট বানিয়ে দাও'
     );
     expect(coding.isComplex).toBe(true);
     expect(coding.activeStatusText).toContain('React এবং Tailwind');
-    expect(coding.contextSteps.length).toBeGreaterThanOrEqual(2);
+    expect(coding.activeStatusText.length).toBeLessThanOrEqual(38);
+    expect(coding.contextSteps.length).toBe(2);
     expect(coding.contextSteps[0]).toContain('React এবং Tailwind');
+    expect(coding.contextSteps[0]!.length).toBeLessThanOrEqual(36);
+    expect(coding.thoughtGlimpses.length).toBeGreaterThanOrEqual(3);
+
+    const {
+      extractLiveRollingThinkingGlimpse,
+      formatCompactThinkingTimer,
+      generateContextualFollowUpChips,
+    } = await import('../smfta/src/utils/thinking');
+    const chunk1 = 'প্রথমে ডেটাবেস স্কিমা যাচাই করছি';
+    const chunk2 =
+      'প্রথমে ডেটাবেস স্কিমা যাচাই করছি এবং এরপর এপিআই রাউট অপ্টিমাইজ করছি';
+    const g1 = extractLiveRollingThinkingGlimpse(chunk1);
+    const g2 = extractLiveRollingThinkingGlimpse(chunk2);
+    expect(g1).not.toBe(g2);
+    expect(g2).toContain('রাউট অপ্টিমাইজ করছি');
+
+    expect(formatCompactThinkingTimer(840)).toBe('0.8s');
+    expect(formatCompactThinkingTimer(1400, 3.2)).toBe('3.2s');
+
+    const bnFollowUps = generateContextualFollowUpChips(
+      'React এবং Tailwind দিয়ে ড্যাশবোর্ড বানাও',
+      'এখানে আপনার React ড্যাশবোর্ড কোড দেওয়া হলো।'
+    );
+    expect(bnFollowUps.length).toBe(3);
+    expect(bnFollowUps[0]).toContain('React এবং Tailwind');
+
+    const enFollowUps = generateContextualFollowUpChips(
+      'Explain Docker networking',
+      'Docker uses bridge, host, and overlay networks.'
+    );
+    expect(enFollowUps.length).toBe(3);
+    expect(enFollowUps[0]).toContain('Docker networking');
   });
 });
+
 

@@ -21,7 +21,10 @@ import { getCodeBlockDisplayMeta } from '../utils/chatDisplay';
 import {
   analyzeDynamicPromptThinking,
   deriveInitialThinkingTopic,
+  extractLiveRollingThinkingGlimpse,
+  formatCompactThinkingTimer,
   formatThinkingParagraphs,
+  generateContextualFollowUpChips,
 } from '../utils/thinking';
 import { isPreviewableLanguage } from './ClaudeArtifactPanel';
 import {
@@ -87,6 +90,8 @@ interface InteractiveMessageContentProps {
   autoCollapseThinking?: boolean;
   /** Whether Thinking mode is enabled for the active AI turn. */
   thinkingEnabled?: boolean;
+  /** 1-click follow-up prompt chip dispatcher. */
+  onSelectFollowUp?: (prompt: string) => void;
 }
 
 
@@ -634,30 +639,9 @@ interface ThinkingAccordionProps {
   userPromptPreview?: string;
 }
 
-function extractLatestThinkingLine(
-  thinkingText: string,
-  statusSteps?: string[]
-): string {
-  const raw = String(thinkingText || '').trim();
-  if (raw) {
-    const lines = raw
-      .split(/\r?\n/)
-      .map((l) => l.replace(/^[•\-*#>\s]+/, '').trim())
-      .filter((l) => l.length > 0);
-    if (lines.length > 0) {
-      const latest = lines[lines.length - 1];
-      return latest.length > 90 ? `${latest.slice(0, 90)}…` : latest;
-    }
-  }
-  if (Array.isArray(statusSteps) && statusSteps.length > 0) {
-    const latestStep = String(statusSteps[statusSteps.length - 1] || '').trim();
-    if (latestStep) return latestStep;
-  }
-  return '';
-}
-
 export const ThinkingAccordion: React.FC<ThinkingAccordionProps> = React.memo(({
   thinkingText,
+  thinkingDurationSec,
   statusSteps,
   isReasoningNow,
   isStreaming,
@@ -666,9 +650,24 @@ export const ThinkingAccordion: React.FC<ThinkingAccordionProps> = React.memo(({
   userPromptPreview = '',
 }) => {
   const [userExpanded, setUserExpanded] = useState<boolean>(false);
+  const [glimpseIdx, setGlimpseIdx] = useState<number>(0);
+  const [elapsedMs, setElapsedMs] = useState<number>(100);
 
-  const activelyThinking = isReasoningNow || (isStreaming && !hasAnswerStarted);
-  const isCompleted = !activelyThinking && (!isStreaming || hasAnswerStarted);
+  // Thinking is active ONLY while streaming BEFORE the answer text starts appearing.
+  // The moment the answer starts or streaming ends, thinking completes and all animations stop.
+  const activelyThinking = Boolean(
+    isStreaming && !hasAnswerStarted && isReasoningNow
+  );
+  const isCompleted = !activelyThinking;
+
+  useEffect(() => {
+    if (!activelyThinking) return;
+    const startedAt = Date.now();
+    const interval = window.setInterval(() => {
+      setElapsedMs(Date.now() - startedAt + 100);
+    }, 120);
+    return () => window.clearInterval(interval);
+  }, [activelyThinking]);
 
   const dynamicProfile = React.useMemo(
     () =>
@@ -680,19 +679,66 @@ export const ThinkingAccordion: React.FC<ThinkingAccordionProps> = React.memo(({
     [userPromptPreview, thinkingSubject, thinkingText, statusSteps]
   );
 
-  const latestRealThinkingLine = React.useMemo(
-    () => extractLatestThinkingLine(thinkingText, statusSteps),
-    [thinkingText, statusSteps]
+  const liveRollingGlimpse = React.useMemo(
+    () => extractLiveRollingThinkingGlimpse(thinkingText),
+    [thinkingText]
   );
+
+  // Combine live rolling glimpse from <think> stream with dynamic topic glimpses so it never freezes on one string
+  const rotatingGlimpses = React.useMemo(() => {
+    const list: string[] = [];
+    if (liveRollingGlimpse) {
+      list.push(liveRollingGlimpse);
+    }
+    for (const g of dynamicProfile.thoughtGlimpses) {
+      if (g && !list.includes(g)) {
+        list.push(g);
+      }
+    }
+    if (list.length === 0 && dynamicProfile.activeStatusText) {
+      list.push(dynamicProfile.activeStatusText);
+    }
+    return list;
+  }, [liveRollingGlimpse, dynamicProfile.thoughtGlimpses, dynamicProfile.activeStatusText]);
+
+  // Whenever a brand-new live rolling window arrives from the stream, jump to index 0 so it shows immediately
+  useEffect(() => {
+    if (liveRollingGlimpse) {
+      setGlimpseIdx(0);
+    }
+  }, [liveRollingGlimpse]);
+
+  useEffect(() => {
+    if (!activelyThinking || rotatingGlimpses.length <= 1) {
+      setGlimpseIdx(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setGlimpseIdx((prev) => (prev + 1) % rotatingGlimpses.length);
+    }, 650);
+    return () => window.clearInterval(timer);
+  }, [activelyThinking, rotatingGlimpses.length]);
 
   const parsedDetailedParagraphs = React.useMemo(
     () => (userExpanded && thinkingText ? formatThinkingParagraphs(thinkingText) : []),
     [userExpanded, thinkingText]
   );
 
+  const canExpandDetails =
+    thinkingText.trim().length > 0 || dynamicProfile.thoughtGlimpses.length > 0;
+
+  const activeGlimpse =
+    rotatingGlimpses[glimpseIdx % Math.max(1, rotatingGlimpses.length)] ||
+    dynamicProfile.activeStatusText;
+
   const statusText = activelyThinking
-    ? latestRealThinkingLine || dynamicProfile.activeStatusText
+    ? activeGlimpse
     : dynamicProfile.completedStatusText;
+
+  const timerLabel = formatCompactThinkingTimer(
+    elapsedMs,
+    isCompleted ? thinkingDurationSec : undefined
+  );
 
   const showComplexSteps =
     dynamicProfile.isComplex && dynamicProfile.contextSteps.length > 0;
@@ -702,58 +748,65 @@ export const ThinkingAccordion: React.FC<ThinkingAccordionProps> = React.memo(({
       data-testid="thinking-accordion"
       className={`smfta-horiz-thinking-card select-none ${
         showComplexSteps ? 'is-complex' : ''
-      }`}
+      } ${isCompleted ? 'is-completed' : 'is-active'}`}
     >
-      {/* Horizontal status line: Shimmering colorful gradient text + 3 bouncing orange dots (or green completed tick) */}
+      {/* Horizontal status line: 3 bouncing orange dots at FRONT while thinking -> replaced by static green tick once answer starts/completes */}
       <div
         data-testid="thinking-accordion-headline"
         onClick={() => {
-          if (thinkingText.trim().length > 0) {
+          if (canExpandDetails) {
             setUserExpanded((prev) => !prev);
           }
         }}
         className={`smfta-horiz-status-line ${
-          thinkingText.trim().length > 0 ? 'cursor-pointer' : ''
+          canExpandDetails ? 'cursor-pointer' : ''
         }`}
       >
-        {isCompleted ? (
+        {activelyThinking ? (
+          <span
+            data-testid="thinking-horizontal-dots"
+            className="smfta-horiz-dots"
+            aria-hidden="true"
+          >
+            <span className="smfta-horiz-dot" />
+            <span className="smfta-horiz-dot" />
+            <span className="smfta-horiz-dot" />
+          </span>
+        ) : (
           <span
             data-testid="thinking-completed-tick"
             className="smfta-horiz-done-tick"
             aria-hidden="true"
           >
-            <Check className="w-3 h-3 stroke-[3]" />
+            <Check className="w-2.5 h-2.5 stroke-[3]" />
           </span>
-        ) : null}
+        )}
 
         <span
           data-testid="thinking-accordion-label"
           className="smfta-horiz-shimmer-text"
+          title={statusText}
         >
           {statusText}
         </span>
 
-        {/* Three small orange dots (#d97757) bouncing sequentially on the same horizontal line */}
         <span
-          data-testid="thinking-horizontal-dots"
-          className="smfta-horiz-dots"
-          aria-hidden="true"
+          data-testid="thinking-elapsed-timer"
+          className="smfta-horiz-timer tabular-nums"
         >
-          <span className="smfta-horiz-dot" />
-          <span className="smfta-horiz-dot" />
-          <span className="smfta-horiz-dot" />
+          {timerLabel}
         </span>
 
-        {thinkingText.trim().length > 0 && (
+        {canExpandDetails && (
           <ChevronRight
-            className={`w-3.5 h-3.5 shrink-0 text-[#faf9f5]/60 transition-transform duration-150 ${
+            className={`w-3 h-3 shrink-0 text-[#faf9f5]/60 transition-transform duration-150 ${
               userExpanded ? 'rotate-90' : ''
             }`}
           />
         )}
       </div>
 
-      {/* Complex task step-by-step progress with green checkmarks (#22c55e) */}
+      {/* Complex task compact step glimpses with green checkmarks (#22c55e) */}
       {showComplexSteps && (
         <div
           data-testid="thinking-accordion-content"
@@ -761,7 +814,8 @@ export const ThinkingAccordion: React.FC<ThinkingAccordionProps> = React.memo(({
         >
           {dynamicProfile.contextSteps.map((stepLabel, idx) => {
             const isStepDone =
-              isCompleted || idx < dynamicProfile.contextSteps.length - 1;
+              isCompleted ||
+              idx <= (glimpseIdx % dynamicProfile.contextSteps.length);
             return (
               <div
                 key={idx}
@@ -775,28 +829,40 @@ export const ThinkingAccordion: React.FC<ThinkingAccordionProps> = React.memo(({
                 ) : (
                   <span className="smfta-horiz-step-icon-active" aria-hidden="true" />
                 )}
-                <span className="min-w-0 break-words">{stepLabel}</span>
+                <span className="min-w-0 truncate">{stepLabel}</span>
               </div>
             );
           })}
         </div>
       )}
 
-      {/* Optional expanded raw reasoning details if the model streamed deep thoughts and user clicked */}
-      {userExpanded && parsedDetailedParagraphs.length > 0 && (
-        <div className="mt-2 pt-2 border-t border-[#faf9f5]/10 max-h-48 overflow-y-auto space-y-1.5 text-[12px] text-[#faf9f5]/80 select-text w-full">
-          {parsedDetailedParagraphs.map((p, idx) => (
-            <div key={idx} className="space-y-0.5">
-              {p.title && (
-                <div className="font-semibold text-[#faf9f5]">{p.title}</div>
-              )}
-              {p.body && (
-                <div className="whitespace-pre-line text-[#faf9f5]/75">{p.body}</div>
-              )}
+      {/* Optional expanded raw reasoning details or thought glimpses summary when tapped */}
+      {userExpanded &&
+        (parsedDetailedParagraphs.length > 0 ? (
+          <div className="mt-2 pt-2 border-t border-[#faf9f5]/10 max-h-48 overflow-y-auto space-y-1.5 text-[11.5px] text-[#faf9f5]/80 select-text w-full">
+            {parsedDetailedParagraphs.map((p, idx) => (
+              <div key={idx} className="space-y-0.5">
+                {p.title && (
+                  <div className="font-semibold text-[#faf9f5]">{p.title}</div>
+                )}
+                {p.body && (
+                  <div className="whitespace-pre-line text-[#faf9f5]/75">{p.body}</div>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          dynamicProfile.thoughtGlimpses.length > 0 && (
+            <div className="mt-2 pt-2 border-t border-[#faf9f5]/10 space-y-1 text-[11.2px] text-[#faf9f5]/80 select-text w-full">
+              {dynamicProfile.thoughtGlimpses.map((g, idx) => (
+                <div key={idx} className="flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#d97757] shrink-0" />
+                  <span className="truncate">{g}</span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      )}
+          )
+        ))}
     </div>
   );
 });
@@ -822,6 +888,7 @@ const InteractiveMessageContentInner: React.FC<InteractiveMessageContentProps> =
   showThinkingTopic = true,
   autoCollapseThinking = true,
   thinkingEnabled = true,
+  onSelectFollowUp,
 }) => {
   const [activeBlockIdx, setActiveBlockIdx] = useState<number | null>(null);
   const [selectedSnippet, setSelectedSnippet] = useState<string>('');
@@ -849,7 +916,7 @@ const InteractiveMessageContentInner: React.FC<InteractiveMessageContentProps> =
       isStreaming
   );
   const isReasoningNow = Boolean(
-    isThinkingActive || (isStreaming && !hasAnswerStarted)
+    isStreaming && !hasAnswerStarted && (isThinkingActive || !hasAnswerStarted)
   );
   // Keep the Dynamic Horizontal Thinking card persistently visible in place when thinkingEnabled !== false
   const showInlineThinkingCard = Boolean(
@@ -1550,6 +1617,29 @@ const InteractiveMessageContentInner: React.FC<InteractiveMessageContentProps> =
                 </div>
               ))}
             </div>
+          )}
+        </div>
+      )}
+
+      {/* 1-Click Contextual Follow-Up Suggestion Chips below completed AI responses */}
+      {!isStreaming && onSelectFollowUp && cleanResponse.trim().length > 0 && (
+        <div
+          data-testid="contextual-followup-chips"
+          className="pt-2.5 flex flex-wrap items-center gap-1.5"
+        >
+          {generateContextualFollowUpChips(userPromptPreview, cleanResponse).map(
+            (chip, chipIdx) => (
+              <button
+                key={chipIdx}
+                type="button"
+                data-testid={`followup-chip-${chipIdx}`}
+                onClick={() => onSelectFollowUp(chip)}
+                className="smfta-followup-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium border border-[var(--border)] bg-[var(--surface-2)]/75 hover:bg-[var(--surface-2)] hover:border-[#d97757]/55 text-[var(--ink-muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+              >
+                <span className="truncate max-w-[230px]">{chip}</span>
+                <ArrowRight className="w-3 h-3 text-[#d97757] shrink-0" />
+              </button>
+            )
           )}
         </div>
       )}

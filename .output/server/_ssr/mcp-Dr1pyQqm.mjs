@@ -1,8 +1,8 @@
 import { r as classifyMcpTransport } from "./mcpClient-C7x9GZ2O.mjs";
 import { Router } from "./express-DfD0yhJD.mjs";
 import { c as verifyConnectionTargetSafe } from "./storage-DcJUjZ_L.mjs";
-import { l as sanitizeErrorMsg } from "./aiClient-C_0YRuV2.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/mcp-wRrSp6L2.js
+import { l as sanitizeErrorMsg } from "./aiClient-CQWFIHJI.mjs";
+//#region node_modules/.nitro/vite/services/ssr/assets/mcp-Dr1pyQqm.js
 var mcpRouter = Router();
 function buildAuthHeaders(body) {
 	const headers = {

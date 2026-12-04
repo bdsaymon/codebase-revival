@@ -2,11 +2,11 @@ import { d as redactSecrets } from "./security-BYIeBrUe.mjs";
 import { Router } from "./express-DfD0yhJD.mjs";
 import { c as detectProviderFromKey, f as inferModelForCustomBaseUrl, g as resolveEffectiveProvider, l as extractApiKeyList, m as normalizeEndpointUrl, p as isKeylessProvider, r as PROVIDER_ENDPOINTS, s as decryptKeyPayloadIfSupported, t as CODECRAFT_FALLBACK_MODELS } from "./keyResolver-CxRLsCWX.mjs";
 import { c as verifyConnectionTargetSafe, o as validateCustomHeaders } from "./storage-DcJUjZ_L.mjs";
-import { a as getSharedHardenedEngine, c as parseCustomParamsSafe, i as formatActionableProviderError, l as sanitizeErrorMsg, o as normalizeGeminiModelName, r as callXrahatKeylessJson, s as parseCustomHeadersSafe, t as buildAdHocProviderConfig } from "./aiClient-C_0YRuV2.mjs";
+import { a as getSharedHardenedEngine, c as parseCustomParamsSafe, i as formatActionableProviderError, l as sanitizeErrorMsg, o as normalizeGeminiModelName, r as callXrahatKeylessJson, s as parseCustomHeadersSafe, t as buildAdHocProviderConfig } from "./aiClient-CQWFIHJI.mjs";
 import { n as parseJsonProviderSpec, t as executeJsonProviderChat } from "./jsonProviderGateway-DhJYhYm-.mjs";
 import crypto from "node:crypto";
 import { performance } from "node:perf_hooks";
-//#region node_modules/.nitro/vite/services/ssr/assets/provider-CBnvXH-E.js
+//#region node_modules/.nitro/vite/services/ssr/assets/provider-BlYTvbu0.js
 var providerRouter = Router();
 var MODEL_CACHE_TTL_MS = 3e5;
 var MODEL_CACHE_MAX_ENTRIES = 500;

@@ -401,18 +401,166 @@ export type DynamicPromptCategory =
 
 export interface DynamicThinkingProfile {
   topic: string;
+  shortSnippet: string;
   category: DynamicPromptCategory;
   isComplex: boolean;
   preferBengali: boolean;
   activeStatusText: string;
   completedStatusText: string;
+  thoughtGlimpses: string[];
   contextSteps: string[];
 }
 
+function clampShortGlimpse(text: string, maxLen = 36): string {
+  const cleaned = String(text || '')
+    .replace(/["'“”‘’`*_#>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function extractPromptConceptChips(
+  cleanText: string,
+  fileNames: string[],
+  isGreeting: boolean
+): string[] {
+  if (isGreeting) return [];
+  const chips: string[] = [];
+  for (const fn of fileNames.slice(0, 2)) {
+    const shortFn = fn.length > 16 ? `${fn.slice(0, 14)}…` : fn;
+    if (shortFn && !chips.includes(shortFn)) chips.push(shortFn);
+  }
+
+  const stripped = cleanText
+    .replace(
+      /^(?:please|pls|can you|could you|help me|write|explain|create|make|build|tell me|what is|how to|দয়া করে|দয়া করে|প্লিজ|আমাকে|আমার জন্য|বলো তো|একটা|একটি|এখানে|যখন|কিভাবে|কীভাবে|কেন)\s+/gi,
+      ''
+    )
+    .replace(
+      /\s+(?:দিয়ে|দিয়ে|করে দাও|বানিয়ে দাও|তৈরি করে দাও|লিখে দাও|বলো|করো|দাও)$/i,
+      ''
+    )
+    .trim();
+
+  const stopWords = new Set([
+    'একটা',
+    'একটি',
+    'দিয়ে',
+    'দিয়ে',
+    'করে',
+    'দাও',
+    'করো',
+    'জন্য',
+    'থেকে',
+    'সাথে',
+    'কিভাবে',
+    'কীভাবে',
+    'এখানে',
+    'যখন',
+    'তখন',
+    'কেন',
+    'এবং',
+    'অথবা',
+    'বা',
+    'যাতে',
+    'হবে',
+    'হয়',
+    'হয়',
+    'the',
+    'and',
+    'for',
+    'with',
+    'that',
+    'this',
+    'from',
+    'into',
+    'please',
+    'make',
+    'build',
+    'create',
+  ]);
+
+  const rawWords = (stripped || cleanText)
+    .replace(/[,:;!?।()[\]{}"'“”‘’]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+
+  // First chip: preserve initial 2-3 words (including connectors like 'React এবং Tailwind')
+  if (rawWords.length > 0) {
+    const firstChip = rawWords.slice(0, 3).join(' ');
+    const clampedFirst =
+      firstChip.length > 20 ? `${firstChip.slice(0, 18).trimEnd()}…` : firstChip;
+    if (clampedFirst && !chips.includes(clampedFirst)) {
+      chips.push(clampedFirst);
+    }
+  }
+
+  // Subsequent chips: group remaining meaningful words into 2-word concept facets
+  const remainingWords = rawWords
+    .slice(3)
+    .filter((w) => !stopWords.has(w.toLowerCase()));
+  for (let i = 0; i < remainingWords.length && chips.length < 4; i += 2) {
+    const pair = remainingWords.slice(i, i + 2).join(' ');
+    if (!pair) continue;
+    const clamped = pair.length > 18 ? `${pair.slice(0, 16).trimEnd()}…` : pair;
+    if (clamped && !chips.includes(clamped)) {
+      chips.push(clamped);
+    }
+  }
+
+  return chips;
+}
+
 /**
- * Dynamically analyzes the user's message content and context to derive a
- * topic-specific horizontal thinking status and optional multi-step breakdown
- * for complex requests—with zero artificial delay on the actual response.
+ * Extracts a rolling short glimpse (newest 4-5 words, max 36 chars) from live
+ * streaming `<think>` text so the horizontal thinking indicator continuously
+ * advances as new tokens arrive instead of freezing on the start of a long line.
+ */
+export function extractLiveRollingThinkingGlimpse(thinkingText: string): string {
+  const raw = String(thinkingText || '').trim();
+  if (!raw) return '';
+
+  const clauses = raw
+    .split(/[.!?।,;—–:\r\n]+/)
+    .map((c) =>
+      c
+        .replace(/^(?:[-*•#>]+|[১-৯\d]+[.)।:-]?|step\s*[১-৯\d]+[:.-]?|ধাপ\s*[১-৯\d]+[:.-]?)\s*/i, '')
+        .replace(/["'“”‘’`*_#>]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    )
+    .filter(
+      (c) =>
+        c.length >= 4 &&
+        !/^(?:initiating|starting|beginning|formulating|structuring|evaluating|reviewing|assessing|interpreting|analyzing|understanding|thinking\s+process|thought\s+process|let'?s\s+analyze)/i.test(
+          c
+        )
+    );
+
+  if (clauses.length === 0) return '';
+  const latestClause = clauses[clauses.length - 1]!;
+  if (latestClause.length <= 36) {
+    return latestClause;
+  }
+
+  // Split long streaming clause into 4-word rolling windows and show the latest window
+  const words = latestClause.split(/\s+/).filter(Boolean);
+  if (words.length <= 4) {
+    return clampShortGlimpse(latestClause, 36);
+  }
+  const windowSize = 4;
+  const windowStart = Math.floor((words.length - 1) / windowSize) * windowSize;
+  const currentWindow = words.slice(windowStart, windowStart + windowSize).join(' ');
+  const fallbackWindow = words.slice(-windowSize).join(' ');
+  const chosen = currentWindow.length >= 6 ? currentWindow : fallbackWindow;
+  return clampShortGlimpse(chosen, 36);
+}
+
+/**
+ * Dynamically analyzes the user's message content and context to derive concise,
+ * short glimpses of how the AI is generating the answer—never parroting
+ * "হাই নিয়ে ভাবছি", never freezing on one phrase, and never rendering a long line.
  */
 export function analyzeDynamicPromptThinking(
   userPrompt: string,
@@ -483,140 +631,225 @@ export function analyzeDynamicPromptThinking(
       thinkingText.trim().length > 0 ||
       statusSteps.length > 0);
 
-  const displayTopic =
-    topic && topic !== 'আপনার প্রশ্ন'
-      ? topic
-      : fileNames[0]
-        ? fileNames[0]
-        : cleanText.slice(0, 38) || (preferBengali ? 'আপনার মেসেজ' : 'your message');
+  const conceptChips = extractPromptConceptChips(cleanText, fileNames, isGreeting);
+  const shortSnippet = conceptChips[0] || '';
+  const chip1 = conceptChips[0] ? `${conceptChips[0]} · ` : '';
+  const chip2 = conceptChips[1] ? `${conceptChips[1]} · ` : chip1;
+  const chip3 = conceptChips[2] ? `${conceptChips[2]} · ` : chip2;
 
   let activeStatusText = '';
   let completedStatusText = '';
+  let thoughtGlimpses: string[] = [];
 
   if (preferBengali) {
     switch (category) {
       case 'greeting':
-        activeStatusText = `“${displayTopic}” — উত্তর প্রস্তুত করছি`;
-        completedStatusText = `“${displayTopic}” — তাৎক্ষণিক উত্তর দেওয়া হয়েছে`;
+        activeStatusText = 'প্রসঙ্গ বুঝে উত্তর প্রস্তুত করছি…';
+        completedStatusText = 'সংক্ষিপ্ত উত্তর তৈরি সম্পন্ন';
+        thoughtGlimpses = [
+          'আলাপের প্রসঙ্গ বুঝছি…',
+          'প্রাসঙ্গিক সম্ভাষণ বাছাই…',
+          'সহজ উত্তর প্রস্তুত করছি…',
+        ];
         break;
       case 'bugfix':
-        activeStatusText = `“${displayTopic}” এর সমস্যা ও সমাধান বিশ্লেষণ করছি`;
-        completedStatusText = `“${displayTopic}” এর সমস্যা বিশ্লেষণ ও সমাধান সম্পন্ন`;
+        activeStatusText = clampShortGlimpse(`${chip1}ত্রুটির কারণ ও ফিক্স যাচাই…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}সমস্যা নির্ণয় ও সমাধান তৈরি`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}মূল কারণ খুঁজছি…`, 34),
+          clampShortGlimpse(`${chip2}কোড ও স্টেট ফ্লো পরীক্ষা…`, 34),
+          clampShortGlimpse(`${chip3}সংশোধিত লজিক যাচাই…`, 34),
+          'নির্ভুল সমাধান সাজাচ্ছি…',
+        ];
         break;
       case 'website':
-        activeStatusText = `“${displayTopic}” এর ইউআই ও লেআউট কাঠামো সাজাচ্ছি`;
-        completedStatusText = `“${displayTopic}” এর ইউআই ডিজাইন ও লেআউট বিশ্লেষণ সম্পন্ন`;
+        activeStatusText = clampShortGlimpse(`${chip1}ইউআই ও লেআউট সাজাচ্ছি…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}ইউআই ও কোড গঠন সম্পন্ন`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}লেআউট ও থিম বিন্যাস…`, 34),
+          clampShortGlimpse(`${chip2}কম্পোনেন্ট স্টাইল তৈরি…`, 34),
+          clampShortGlimpse(`${chip3}রেসপনসিভ ভিউ যাচাই…`, 34),
+          'সম্পূর্ণ ইউআই কোড গোছাচ্ছি…',
+        ];
         break;
       case 'coding':
-        activeStatusText = `“${displayTopic}” এর কোড ও লজিক বিশ্লেষণ করছি`;
-        completedStatusText = `“${displayTopic}” এর কোড আর্কিটেকচার ও লজিক সম্পন্ন`;
+        activeStatusText = clampShortGlimpse(`${chip1}কোড লজিক ও গঠন সাজাচ্ছি…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}কোড ও লজিক তৈরি সম্পন্ন`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}রিকোয়ারমেন্ট ও ফ্লো যাচাই…`, 34),
+          clampShortGlimpse(`${chip2}ফাংশন ও লজিক সাজাচ্ছি…`, 34),
+          clampShortGlimpse(`${chip3}এজ-কেস ও পারফরম্যান্স যাচাই…`, 34),
+          'কার্যকর কোড প্রস্তুত করছি…',
+        ];
         break;
       case 'story':
-        activeStatusText = `“${displayTopic}” নিয়ে মূল ভাবনা ও লেখার কাঠামো সাজাচ্ছি`;
-        completedStatusText = `“${displayTopic}” নিয়ে লেখার কাঠামো ও উপস্থাপনা সম্পন্ন`;
+        activeStatusText = clampShortGlimpse(`${chip1}ভাবনা ও লেখার ধারা সাজাচ্ছি…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}লেখার কাঠামো ও ভাষা প্রস্তুত`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}মূল ভাবনা গোছাচ্ছি…`, 34),
+          clampShortGlimpse(`${chip2}ঘটনাপ্রবাহ ও ছন্দ বিন্যাস…`, 34),
+          'সাবলীল উপস্থাপনা তৈরি করছি…',
+        ];
         break;
       case 'question':
-        activeStatusText = `“${displayTopic}” বিষয়ে তথ্য যাচাই ও বিশ্লেষণ করছি`;
-        completedStatusText = `“${displayTopic}” বিষয়ে বিশ্লেষণ ও উত্তর প্রস্তুত সম্পন্ন`;
+        activeStatusText = clampShortGlimpse(`${chip1}তথ্য যাচাই ও উত্তর গোছাচ্ছি…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}মূল তথ্য যাচাই ও উত্তর তৈরি`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}মূল পয়েন্ট যাচাই করছি…`, 34),
+          clampShortGlimpse(`${chip2}প্রাসঙ্গিক তথ্য মেলাচ্ছি…`, 34),
+          'সহজ ভাষায় উত্তর সাজাচ্ছি…',
+        ];
         break;
       default:
-        activeStatusText = `“${displayTopic}” নিয়ে বিশ্লেষণ করছি`;
-        completedStatusText = `“${displayTopic}” নিয়ে বিশ্লেষণ সম্পন্ন`;
+        activeStatusText = clampShortGlimpse(`${chip1}প্রসঙ্গ ও উত্তর গোছাচ্ছি…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}বিশ্লেষণ ও উত্তর তৈরি সম্পন্ন`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}মূল বিষয় যাচাই করছি…`, 34),
+          clampShortGlimpse(`${chip2}উত্তরের মূল পয়েন্ট সাজাচ্ছি…`, 34),
+          'সুস্পষ্ট উত্তর প্রস্তুত করছি…',
+        ];
         break;
     }
   } else {
     switch (category) {
       case 'greeting':
-        activeStatusText = `Preparing response for “${displayTopic}”`;
-        completedStatusText = `Responded to “${displayTopic}”`;
+        activeStatusText = 'Understanding context & crafting reply…';
+        completedStatusText = 'Quick response crafted';
+        thoughtGlimpses = ['Reading context…', 'Selecting tone…', 'Crafting concise reply…'];
         break;
       case 'bugfix':
-        activeStatusText = `Diagnosing root cause & fix for “${displayTopic}”`;
-        completedStatusText = `Diagnosed & resolved “${displayTopic}”`;
+        activeStatusText = clampShortGlimpse(`${chip1}Tracing cause & fix…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}Root cause & fix ready`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}Tracing issue flow…`, 34),
+          clampShortGlimpse(`${chip2}Checking state & logic…`, 34),
+          'Verifying clean fix…',
+        ];
         break;
       case 'website':
-        activeStatusText = `Designing UI layout & structure for “${displayTopic}”`;
-        completedStatusText = `Completed UI design & layout for “${displayTopic}”`;
+        activeStatusText = clampShortGlimpse(`${chip1}Structuring UI & layout…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}UI layout & code ready`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}Planning UI layout…`, 34),
+          clampShortGlimpse(`${chip2}Styling components…`, 34),
+          'Building clean markup…',
+        ];
         break;
       case 'coding':
-        activeStatusText = `Analyzing code architecture & logic for “${displayTopic}”`;
-        completedStatusText = `Completed code architecture & logic for “${displayTopic}”`;
+        activeStatusText = clampShortGlimpse(`${chip1}Designing code & logic…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}Code & logic structured`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}Checking data flow…`, 34),
+          clampShortGlimpse(`${chip2}Structuring functions…`, 34),
+          'Writing clean implementation…',
+        ];
         break;
       case 'story':
-        activeStatusText = `Structuring narrative & flow for “${displayTopic}”`;
-        completedStatusText = `Completed narrative structure for “${displayTopic}”`;
+        activeStatusText = clampShortGlimpse(`${chip1}Shaping narrative flow…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}Narrative & tone crafted`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}Outlining key theme…`, 34),
+          'Polishing expression…',
+        ];
         break;
       default:
-        activeStatusText = `Analyzing “${displayTopic}”`;
-        completedStatusText = `Analyzed “${displayTopic}”`;
+        activeStatusText = clampShortGlimpse(`${chip1}Evaluating & structuring reply…`, 38);
+        completedStatusText = clampShortGlimpse(`${chip1}Key points & reply ready`, 38);
+        thoughtGlimpses = [
+          clampShortGlimpse(`${chip1}Checking key facts…`, 34),
+          clampShortGlimpse(`${chip2}Organizing main points…`, 34),
+          'Structuring clear answer…',
+        ];
         break;
     }
   }
 
-  // Build context-driven steps for complex tasks from real stream reasoning, status events, and prompt facets
+  // Build concise, short steps (max 2 items, each capped to ~36 chars) for complex tasks
   const extractedFromStream = extractDynamicThinkingSteps(thinkingText, statusSteps);
   const contextSteps: string[] = [...extractedFromStream];
 
   if (isComplex && contextSteps.length === 0) {
     if (hasFileBlocks && fileNames.length > 0) {
       contextSteps.push(
-        preferBengali
-          ? `সংযুক্ত ফাইল (${fileNames.slice(0, 2).join(', ')}) ও কনটেক্সট যাচাই`
-          : `Inspecting attached files (${fileNames.slice(0, 2).join(', ')})`
+        clampShortGlimpse(
+          preferBengali
+            ? `ফাইল (${fileNames[0]}) কনটেক্সট যাচাই`
+            : `Inspecting ${fileNames[0]}`,
+          36
+        )
       );
     }
     if (category === 'bugfix') {
       contextSteps.push(
-        preferBengali
-          ? `“${displayTopic}” এর মূল কারণ ও কোড ফ্লো পরীক্ষা`
-          : `Tracing root cause and flow for “${displayTopic}”`,
-        preferBengali
-          ? `সংশোধিত লজিক ও নির্ভুল সমাধান যাচাই`
-          : `Verifying corrected implementation for “${displayTopic}”`
+        clampShortGlimpse(
+          preferBengali ? `${chip1}মূল কারণ ও ফ্লো পরীক্ষা` : `${chip1}Tracing root cause`,
+          36
+        ),
+        clampShortGlimpse(
+          preferBengali ? `${chip2}সংশোধিত লজিক ও সমাধান তৈরি` : `${chip2}Verifying corrected fix`,
+          36
+        )
       );
     } else if (category === 'website') {
       contextSteps.push(
-        preferBengali
-          ? `“${displayTopic}” এর কালার, রেসপনসিভ লেআউট ও কম্পোনেন্ট বিন্যাস`
-          : `Structuring responsive layout & components for “${displayTopic}”`,
-        preferBengali
-          ? `ইন্টারঅ্যাক্টিভ স্টাইল ও প্রোডাকশন কোড প্রস্তুতকরণ`
-          : `Building interactive styles and clean markup for “${displayTopic}”`
+        clampShortGlimpse(
+          preferBengali ? `${chip1}লেআউট ও কম্পোনেন্ট বিন্যাস` : `${chip1}Layout & components`,
+          36
+        ),
+        clampShortGlimpse(
+          preferBengali ? `${chip2}রেসপনসিভ স্টাইল ও কোড তৈরি` : `${chip2}Responsive styles & markup`,
+          36
+        )
       );
     } else if (category === 'coding') {
       contextSteps.push(
-        preferBengali
-          ? `“${displayTopic}” এর রিকোয়ারমেন্ট ও ডাটা স্ট্রাকচার বিশ্লেষণ`
-          : `Analyzing requirements and data flow for “${displayTopic}”`,
-        preferBengali
-          ? `সম্পূর্ণ কার্যকর কোড ও এজ-কেস যাচাই`
-          : `Synthesizing complete code and edge-case handling`
+        clampShortGlimpse(
+          preferBengali ? `${chip1}লজিক ও ডাটা স্ট্রাকচার যাচাই` : `${chip1}Logic & data flow`,
+          36
+        ),
+        clampShortGlimpse(
+          preferBengali ? `${chip2}কার্যকর কোড ও এজ-কেস সমাধান` : `${chip2}Clean code & edge cases`,
+          36
+        )
       );
     } else {
       contextSteps.push(
-        preferBengali
-          ? `“${displayTopic}” এর মূল প্রসঙ্গ ও প্রয়োজনীয় তথ্য বিশ্লেষণ`
-          : `Analyzing context and key details for “${displayTopic}”`,
-        preferBengali
-          ? `সুস্পষ্ট ও পূর্ণাঙ্গ উত্তর বিন্যাস`
-          : `Structuring clear and complete response`
+        clampShortGlimpse(
+          preferBengali ? `${chip1}মূল প্রসঙ্গ ও তথ্য বিশ্লেষণ` : `${chip1}Context & key points`,
+          36
+        ),
+        clampShortGlimpse(
+          preferBengali ? `${chip2}সুস্পষ্ট ও সংক্ষিপ্ত উত্তর বিন্যাস` : `${chip2}Structuring clear response`,
+          36
+        )
       );
     }
   }
 
+  // Deduplicate thoughtGlimpses so consecutive items are never identical
+  const uniqueGlimpses: string[] = [];
+  for (const g of [...extractedFromStream, ...thoughtGlimpses]) {
+    if (g && !uniqueGlimpses.includes(g)) {
+      uniqueGlimpses.push(g);
+    }
+  }
+
   return {
-    topic: displayTopic,
+    topic: shortSnippet || topic,
+    shortSnippet,
     category,
     isComplex,
     preferBengali,
     activeStatusText,
     completedStatusText,
-    contextSteps: contextSteps.slice(0, 4),
+    thoughtGlimpses: uniqueGlimpses.slice(0, 6),
+    contextSteps: contextSteps.slice(0, 2),
   };
 }
 
 /**
- * Extracts live dynamic steps from real streamed thinking text and server status events.
+ * Extracts short, compact glimpses (max ~36 chars each) from real streamed
+ * thinking text and server status events so lines never become overly long.
  */
 export function extractDynamicThinkingSteps(
   thinkingText: string,
@@ -634,33 +867,139 @@ export function extractDynamicThinkingSteps(
       .replace(/\s+/g, ' ')
       .trim();
     if (cleaned.length < 4) return;
-    const key = cleaned.toLowerCase();
+    const shortLine = clampShortGlimpse(cleaned, 36);
+    const key = shortLine.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
-    steps.push(cleaned.length > 105 ? `${cleaned.slice(0, 102).trimEnd()}…` : cleaned);
+    steps.push(shortLine);
   };
 
-  if (Array.isArray(statusSteps)) {
+  const raw = String(thinkingText || '').trim();
+  if (raw) {
+    const clauses = raw
+      .split(/[.!?।,;—–:\r\n]+/)
+      .map((c) => c.trim())
+      .filter((c) => c.length >= 5);
+    for (const c of clauses.slice(-3)) {
+      pushUnique(c);
+    }
+  }
+
+  if (steps.length === 0 && Array.isArray(statusSteps)) {
     for (const st of statusSteps) {
       pushUnique(st);
     }
   }
 
-  const raw = String(thinkingText || '').trim();
-  if (raw) {
-    const paragraphs = formatThinkingParagraphs(raw);
-    for (const p of paragraphs) {
-      if (p.title) {
-        pushUnique(p.title);
-      } else if (p.body) {
-        const firstLine = p.body.split(/\r?\n/)[0] || '';
-        pushUnique(firstLine);
-      }
-      if (steps.length >= 4) break;
-    }
+  return steps.slice(0, 3);
+}
+
+/**
+ * Formats a compact tabular timer badge (e.g. "0.8s" or "2.4s") for the
+ * horizontal thinking header without layout jitter.
+ */
+export function formatCompactThinkingTimer(
+  elapsedMs: number,
+  finalDurationSec?: number
+): string {
+  if (
+    typeof finalDurationSec === 'number' &&
+    Number.isFinite(finalDurationSec) &&
+    finalDurationSec > 0
+  ) {
+    return finalDurationSec >= 10
+      ? `${Math.round(finalDurationSec)}s`
+      : `${finalDurationSec.toFixed(1)}s`;
+  }
+  const sec = Math.max(0.1, elapsedMs / 1000);
+  return sec >= 10 ? `${Math.round(sec)}s` : `${sec.toFixed(1)}s`;
+}
+
+/**
+ * Generates 2-3 concise, context-aware 1-click follow-up prompt suggestions
+ * based on the user's message and AI's response.
+ */
+export function generateContextualFollowUpChips(
+  userPrompt: string,
+  aiResponseText: string
+): string[] {
+  const prompt = String(userPrompt || '').trim();
+  const reply = String(aiResponseText || '').trim();
+  if (!reply || reply.length < 18) return [];
+
+  const profile = analyzeDynamicPromptThinking(prompt);
+  if (profile.category === 'greeting' && reply.length < 120) {
+    return [];
   }
 
-  return steps.slice(0, 4);
+  const hasCodeBlock = /```[\s\S]+?```/.test(reply);
+  const preferBn = /[\u0980-\u09FF]/.test(`${prompt} ${reply}`);
+  const topicTag = profile.shortSnippet ? ` (${profile.shortSnippet})` : '';
+
+  if (preferBn) {
+    if (hasCodeBlock || profile.category === 'coding') {
+      return [
+        `কোডটি আরও অপ্টিমাইজ ও সংক্ষিপ্ত করো${topicTag}`,
+        `এই কোডের প্রতিটি অংশ সহজভাবে বুঝিয়ে দাও`,
+        `এতে এরর হ্যান্ডলিং ও টেস্ট কেস যোগ করো`,
+      ];
+    }
+    if (profile.category === 'bugfix') {
+      return [
+        `এই সমস্যার স্থায়ী সমাধান ও এজ-কেস দেখাও${topicTag}`,
+        `ফিক্স করা সম্পূর্ণ কোড ব্লকটি দাও`,
+        `কেন এই বাগটি হয়েছিল তা সংক্ষেপে বুঝিয়ে দাও`,
+      ];
+    }
+    if (profile.category === 'website') {
+      return [
+        `মোবাইল রেসপনসিভ ও ডার্ক থিম আরও উন্নত করো${topicTag}`,
+        `এতে স্মুথ অ্যানিমেশন ও ইন্টারঅ্যাক্টিভ ফিচার যোগ করো`,
+        `সম্পূর্ণ কোডটি ডাউনলোডযোগ্য ফাইলে সাজিয়ে দাও`,
+      ];
+    }
+    if (profile.category === 'story') {
+      return [
+        `এর পরবর্তী অংশ আরও আকর্ষণীয়ভাবে লেখো${topicTag}`,
+        `ভাষা আরও সাবলীল ও সংক্ষিপ্ত করো`,
+        `এতে আরও বাস্তবধর্মী সংলাপ যোগ করো`,
+      ];
+    }
+    return [
+      `বাস্তব উদাহরণসহ আরও সহজভাবে বলো${topicTag}`,
+      `এর মূল পয়েন্টগুলো বুলেট আকারে সংক্ষেপে দাও`,
+      `এ বিষয়ে পরবর্তী ধাপ বা করণীয় কী?`,
+    ];
+  }
+
+  if (hasCodeBlock || profile.category === 'coding') {
+    return [
+      `Optimize and simplify this code${topicTag}`,
+      'Explain how each part of this code works',
+      'Add error handling and unit tests',
+    ];
+  }
+  if (profile.category === 'bugfix') {
+    return [
+      `Show edge cases and root-cause prevention${topicTag}`,
+      'Provide the complete fixed code block',
+      'Explain why this bug occurred',
+    ];
+  }
+  if (profile.category === 'website') {
+    return [
+      `Enhance mobile responsiveness and dark mode${topicTag}`,
+      'Add smooth micro-interactions and polish',
+      'Organize into clean modular components',
+    ];
+  }
+  return [
+    `Explain with a practical example${topicTag}`,
+    'Summarize the key takeaways in bullet points',
+    'What are the best next steps or edge cases?',
+  ];
 }
+
+
 
 

@@ -1,18 +1,18 @@
 import { n as initSqlite } from "./sqlite-vxxGym0h.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/dispatch-CVJ8bhZh.js
+//#region node_modules/.nitro/vite/services/ssr/assets/dispatch-d5bOaayq.js
 var MAX_BODY_BYTES = 52428800;
 var appPromise = null;
 async function buildApp() {
 	await initSqlite();
 	const [{ Router }, { chatRouter }, { providerRouter }, { toolsRouter }, { healthRouter }, { oauthRouter }, { mcpRouter }, { dbBridgeRouter }, { v2Router }, { previewRouter }, { APP_VERSION }, { createIpRateLimiter, parseTrustProxyHops }, { createApiIdentityMiddleware, redactSecrets }, { createSecurityHeadersMiddleware }] = await Promise.all([
 		import("./express-DfD0yhJD.mjs"),
-		import("./chat-CWcqqCch.mjs"),
-		import("./provider-CBnvXH-E.mjs"),
-		import("./tools-BHTBFY-U.mjs"),
-		import("./health-D_4KPT7G.mjs"),
+		import("./chat-eQrQVChe.mjs"),
+		import("./provider-BlYTvbu0.mjs"),
+		import("./tools-BJ4yTSeg.mjs"),
+		import("./health-DKrmTW2i.mjs"),
 		import("./oauth-CndhouJO.mjs"),
-		import("./mcp-wRrSp6L2.mjs"),
-		import("./dbBridge-ywX9D8Pd.mjs"),
+		import("./mcp-Dr1pyQqm.mjs"),
+		import("./dbBridge-CCQYqr-1.mjs"),
 		import("./v2-Dqk_h8XE.mjs"),
 		import("./preview-BAc7ChVQ.mjs"),
 		import("./version-DomTpKw0.mjs").then((n) => n.n),

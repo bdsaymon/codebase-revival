@@ -45,6 +45,7 @@ export interface VirtualizedChatListProps {
   speakingMsgId?: string | null;
   speechBackupActive?: boolean;
   onToggleSpeak?: (message: ChatMessage) => void;
+  onSelectFollowUp?: (prompt: string) => void;
 }
 
 export const VirtualizedChatList: React.FC<VirtualizedChatListProps> = ({
@@ -72,6 +73,7 @@ export const VirtualizedChatList: React.FC<VirtualizedChatListProps> = ({
   speakingMsgId = null,
   speechBackupActive = false,
   onToggleSpeak,
+  onSelectFollowUp,
 }) => {
   const latestAiMsgId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -149,6 +151,7 @@ export const VirtualizedChatList: React.FC<VirtualizedChatListProps> = ({
               isSpeaking={speakingMsgId === m.id}
               isBackupVoice={Boolean(speechBackupActive && speakingMsgId === m.id)}
               onToggleSpeak={onToggleSpeak}
+              onSelectFollowUp={onSelectFollowUp}
             />
           );
         })}
@@ -249,6 +252,7 @@ export const VirtualizedChatList: React.FC<VirtualizedChatListProps> = ({
                   isSpeaking={speakingMsgId === m.id}
                   isBackupVoice={Boolean(speechBackupActive && speakingMsgId === m.id)}
                   onToggleSpeak={onToggleSpeak}
+                  onSelectFollowUp={onSelectFollowUp}
                 />
               );
             })()}
